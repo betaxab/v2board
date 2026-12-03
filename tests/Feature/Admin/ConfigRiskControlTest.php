@@ -12,6 +12,7 @@ use Illuminate\Routing\Redirector;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class ConfigRiskControlTest extends TestCase
 {
@@ -189,9 +190,8 @@ class ConfigRiskControlTest extends TestCase
 
     /**
      * 验证启用邮件风控时空订阅列表绑定到 URL 字段失败。
-     *
-     * @dataProvider emptyEnabledEmailUrlsProvider
      */
+    #[DataProvider('emptyEnabledEmailUrlsProvider')]
     public function testEnabledEmailRiskRejectsEmptyUrls(array $payload): void
     {
         $errors = $this->validationErrors($payload + ['email_risk_blacklist_enable' => 1]);
@@ -202,7 +202,7 @@ class ConfigRiskControlTest extends TestCase
     /**
      * 提供缺失、空值和仅空白行的邮件订阅配置。
      */
-    public function emptyEnabledEmailUrlsProvider(): array
+    public static function emptyEnabledEmailUrlsProvider(): array
     {
         return [
             'missing' => [[]],
@@ -215,9 +215,8 @@ class ConfigRiskControlTest extends TestCase
 
     /**
      * 验证非法邮件订阅地址返回字段和行号且不回显内容。
-     *
-     * @dataProvider invalidEmailSubscriptionUrlProvider
      */
+    #[DataProvider('invalidEmailSubscriptionUrlProvider')]
     public function testInvalidEmailSubscriptionUrlReturnsSanitizedLineError(string $invalidUrl): void
     {
         $errors = $this->validationErrors([
@@ -232,7 +231,7 @@ class ConfigRiskControlTest extends TestCase
     /**
      * 提供禁用协议、缺失主机、凭据和畸形邮件订阅地址。
      */
-    public function invalidEmailSubscriptionUrlProvider(): array
+    public static function invalidEmailSubscriptionUrlProvider(): array
     {
         return [
             'FTP scheme' => ['ftp://example.com/list.txt'],
@@ -245,9 +244,8 @@ class ConfigRiskControlTest extends TestCase
 
     /**
      * 验证非法订阅地址返回字段和行号且不回显内容。
-     *
-     * @dataProvider invalidSubscriptionUrlProvider
      */
+    #[DataProvider('invalidSubscriptionUrlProvider')]
     public function testInvalidSubscriptionUrlReturnsLineSpecificError(string $invalidUrl): void
     {
         $errors = $this->validationErrors([
@@ -261,7 +259,7 @@ class ConfigRiskControlTest extends TestCase
     /**
      * 提供禁用协议、缺失主机和畸形订阅地址。
      */
-    public function invalidSubscriptionUrlProvider(): array
+    public static function invalidSubscriptionUrlProvider(): array
     {
         return [
             'FTP scheme' => ['ftp://example.com/list.txt'],
@@ -274,9 +272,8 @@ class ConfigRiskControlTest extends TestCase
 
     /**
      * 验证非法例外规则返回字段和行号且不回显内容。
-     *
-     * @dataProvider invalidExceptionRuleProvider
      */
+    #[DataProvider('invalidExceptionRuleProvider')]
     public function testInvalidExceptionRuleReturnsLineSpecificError(string $invalidRule): void
     {
         $errors = $this->validationErrors([
@@ -290,7 +287,7 @@ class ConfigRiskControlTest extends TestCase
     /**
      * 提供畸形地址、CIDR 分隔符和前缀范围用例。
      */
-    public function invalidExceptionRuleProvider(): array
+    public static function invalidExceptionRuleProvider(): array
     {
         return [
             'malformed exact IP' => ['999.0.0.1'],
@@ -303,9 +300,8 @@ class ConfigRiskControlTest extends TestCase
 
     /**
      * 验证风险文本配置均拒绝超过固定上限的内容。
-     *
-     * @dataProvider oversizedTextareaProvider
      */
+    #[DataProvider('oversizedTextareaProvider')]
     public function testRiskTextareasRejectOversizedContent(string $field): void
     {
         $errors = $this->validationErrors([$field => str_repeat('a', 65536)]);
@@ -316,7 +312,7 @@ class ConfigRiskControlTest extends TestCase
     /**
      * 提供受长度限制的风险文本字段。
      */
-    public function oversizedTextareaProvider(): array
+    public static function oversizedTextareaProvider(): array
     {
         return [
             'subscription URLs' => ['ip_risk_blacklist_urls'],
@@ -345,9 +341,8 @@ class ConfigRiskControlTest extends TestCase
 
     /**
      * 验证订阅 URL 只按规范化集合的实际变化触发刷新。
-     *
-     * @dataProvider subscriptionUrlChangeProvider
      */
+    #[DataProvider('subscriptionUrlChangeProvider')]
     public function testSubscriptionUrlChangesCompareNormalizedSets(
         string $before,
         string $after,
@@ -361,9 +356,8 @@ class ConfigRiskControlTest extends TestCase
 
     /**
      * 验证邮件订阅地址使用与 IP 相同的规范化集合比较语义。
-     *
-     * @dataProvider subscriptionUrlChangeProvider
      */
+    #[DataProvider('subscriptionUrlChangeProvider')]
     public function testEmailSubscriptionUrlChangesCompareNormalizedSets(
         string $before,
         string $after,
@@ -378,7 +372,7 @@ class ConfigRiskControlTest extends TestCase
     /**
      * 提供新增、删除、替换以及仅格式变化的 URL 集合。
      */
-    public function subscriptionUrlChangeProvider(): array
+    public static function subscriptionUrlChangeProvider(): array
     {
         return [
             'added URL' => ['https://one.example/list', "https://one.example/list\nhttps://two.example/list", true],
@@ -407,9 +401,8 @@ class ConfigRiskControlTest extends TestCase
 
     /**
      * 验证风险分组读取缓存中的全部刷新结果类型且不发起网络请求。
-     *
-     * @dataProvider cachedOutcomeProvider
      */
+    #[DataProvider('cachedOutcomeProvider')]
     public function testRiskFetchReturnsTypedCachedRefreshOutcomes(string $outcome): void
     {
         config(['v2board.ip_risk_blacklist_enable' => 1]);
@@ -486,7 +479,7 @@ class ConfigRiskControlTest extends TestCase
     /**
      * 提供缓存可返回的四种已运行结果。
      */
-    public function cachedOutcomeProvider(): array
+    public static function cachedOutcomeProvider(): array
     {
         return [
             'not configured' => ['not_configured'],

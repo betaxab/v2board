@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Mockery;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class AuthRiskEnforcementTest extends TestCase
 {
@@ -124,9 +125,8 @@ class AuthRiskEnforcementTest extends TestCase
 
     /**
      * 验证三种缓存邮件规则通过真实注册路由持久化红色状态。
-     *
-     * @dataProvider emailRegistrationRuleProvider
      */
+    #[DataProvider('emailRegistrationRuleProvider')]
     public function testEmailRuleRegistrationPersistsRedWithAuthSession(
         string $rule,
         string $email
@@ -147,7 +147,7 @@ class AuthRiskEnforcementTest extends TestCase
     /**
      * 提供前缀、关键词和完整邮箱注册命中用例。
      */
-    public function emailRegistrationRuleProvider(): array
+    public static function emailRegistrationRuleProvider(): array
     {
         return [
             'prefix' => ['NAME-PREFIX,prefix-risk', 'prefix-risk-user@example.test'],
@@ -390,9 +390,8 @@ class AuthRiskEnforcementTest extends TestCase
 
     /**
      * 验证邮件缓存故障放行注册并产生稳定脱敏警告。
-     *
-     * @dataProvider unusableEmailSnapshotProvider
      */
+    #[DataProvider('unusableEmailSnapshotProvider')]
     public function testEmailSnapshotFailureAllowsRegistrationWithWarning(
         bool $storeSnapshot,
         $snapshot,
@@ -415,7 +414,7 @@ class AuthRiskEnforcementTest extends TestCase
     /**
      * 提供邮件快照缺失和损坏的注册故障用例。
      */
-    public function unusableEmailSnapshotProvider(): array
+    public static function unusableEmailSnapshotProvider(): array
     {
         return [
             'missing' => [false, null, EmailRiskService::RESULT_SNAPSHOT_MISSING],
@@ -425,9 +424,8 @@ class AuthRiskEnforcementTest extends TestCase
 
     /**
      * 验证禁用和正常未命中不会改变注册或产生邮件事件。
-     *
-     * @dataProvider inactiveEmailRiskProvider
      */
+    #[DataProvider('inactiveEmailRiskProvider')]
     public function testInactiveEmailRiskPreservesOrdinaryRegistration(
         bool $enabled,
         bool $storeSnapshot
@@ -450,7 +448,7 @@ class AuthRiskEnforcementTest extends TestCase
     /**
      * 提供邮件风控禁用和启用未命中的注册用例。
      */
-    public function inactiveEmailRiskProvider(): array
+    public static function inactiveEmailRiskProvider(): array
     {
         return [
             'disabled' => [false, true],
@@ -460,9 +458,8 @@ class AuthRiskEnforcementTest extends TestCase
 
     /**
      * 验证三个认证入口在五种 IP 风控结果下保持预期状态。
-     *
-     * @dataProvider authenticationIpOutcomeProvider
      */
+    #[DataProvider('authenticationIpOutcomeProvider')]
     public function testAuthenticationIpOutcomeMatrix(
         string $entryPoint,
         bool $enabled,
@@ -509,7 +506,7 @@ class AuthRiskEnforcementTest extends TestCase
     /**
      * 提供三个入口的命中、例外、禁用、非法地址和未命中组合。
      */
-    public function authenticationIpOutcomeProvider(): array
+    public static function authenticationIpOutcomeProvider(): array
     {
         $rows = [];
         foreach (['register', 'password_login', 'token_login'] as $entryPoint) {
@@ -540,6 +537,31 @@ class AuthRiskEnforcementTest extends TestCase
         $this->assertSame(self::MATCHED_IP, $user->last_login_ip);
         $this->assertSessionCreated($user);
         $this->assertMatchedAudit('password_login', $user, 2, 3);
+        $this->getJson('/api/v1/user/checkLogin', ['Authorization' => $response->json('data.auth_data')])
+            ->assertOk()
+            ->assertJsonPath('data.is_login', true);
+    }
+
+    /** 验证密码登录只采用受信任代理转发的客户端地址。 */
+    public function testPasswordLoginOnlyUsesForwardedIpFromTrustedProxy(): void
+    {
+        $trustedProxy = '192.0.2.10';
+        $untrustedPeer = '192.0.2.11';
+        config(['trustedproxy.proxies' => [$trustedProxy]]);
+
+        foreach ([$trustedProxy => self::MATCHED_IP, $untrustedPeer => $untrustedPeer] as $peer => $clientIp) {
+            $user = $this->createUser(['verification_status' => 2]);
+            $this->withServerVariables(['REMOTE_ADDR' => $peer])
+                ->postJson('/api/v1/passport/auth/login', [
+                    'email' => $user->email,
+                    'password' => self::PASSWORD,
+                ], ['X-Forwarded-For' => self::MATCHED_IP])
+                ->assertOk();
+
+            $user->refresh();
+            $this->assertSame($clientIp, $user->last_login_ip);
+            $this->assertSame($peer === $trustedProxy ? 3 : 2, (int)$user->verification_status);
+        }
     }
 
     /**
@@ -566,9 +588,8 @@ class AuthRiskEnforcementTest extends TestCase
 
     /**
      * 验证密码和快捷登录对所有验证状态执行单调转换。
-     *
-     * @dataProvider matchedLoginStatusProvider
      */
+    #[DataProvider('matchedLoginStatusProvider')]
     public function testMatchedLoginStatusMatrix(
         string $entryPoint,
         int $currentStatus,
@@ -593,7 +614,7 @@ class AuthRiskEnforcementTest extends TestCase
     /**
      * 提供密码和快捷登录的五级验证状态组合。
      */
-    public function matchedLoginStatusProvider(): array
+    public static function matchedLoginStatusProvider(): array
     {
         $rows = [];
         foreach (['password_login', 'token_login'] as $entryPoint) {

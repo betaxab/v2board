@@ -11,6 +11,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class IpRiskRefreshServiceTest extends TestCase
 {
@@ -92,9 +93,8 @@ class IpRiskRefreshServiceTest extends TestCase
 
     /**
      * 验证空白或仅整行注释的响应会被接受为空快照。
-     *
-     * @dataProvider cleanEmptyBodyProvider
      */
+    #[DataProvider('cleanEmptyBodyProvider')]
     public function testCleanEmptyResponsesAreAccepted(string $body): void
     {
         $url = 'https://example.test/empty.txt';
@@ -111,7 +111,7 @@ class IpRiskRefreshServiceTest extends TestCase
     /**
      * 提供空白和三种受支持的整行注释响应。
      */
-    public function cleanEmptyBodyProvider(): array
+    public static function cleanEmptyBodyProvider(): array
     {
         return [
             'blank' => [" \r\n\t\n"],
@@ -233,9 +233,8 @@ class IpRiskRefreshServiceTest extends TestCase
 
     /**
      * 验证连接、超时和服务端错误各自只重试一次。
-     *
-     * @dataProvider transientFailureProvider
      */
+    #[DataProvider('transientFailureProvider')]
     public function testTransientFailuresRetryExactlyOnce(string $failure): void
     {
         $url = 'https://example.test/retry-' . $failure;
@@ -262,7 +261,7 @@ class IpRiskRefreshServiceTest extends TestCase
     /**
      * 提供允许重试的固定失败类别。
      */
-    public function transientFailureProvider(): array
+    public static function transientFailureProvider(): array
     {
         return [
             'connection' => ['connection'],
@@ -273,9 +272,8 @@ class IpRiskRefreshServiceTest extends TestCase
 
     /**
      * 验证客户端错误、超限和解析失败不会进入第二次尝试。
-     *
-     * @dataProvider permanentFailureProvider
      */
+    #[DataProvider('permanentFailureProvider')]
     public function testPermanentFailuresAreNotRetried(string $expectedError, string $body, int $statusCode): void
     {
         Http::fake(['*' => Http::response($body, $statusCode)]);
@@ -289,7 +287,7 @@ class IpRiskRefreshServiceTest extends TestCase
     /**
      * 提供不可重试的固定失败响应。
      */
-    public function permanentFailureProvider(): array
+    public static function permanentFailureProvider(): array
     {
         return [
             'client error' => ['http_4xx', '', 404],
@@ -323,9 +321,8 @@ class IpRiskRefreshServiceTest extends TestCase
 
     /**
      * 验证每种固定失败类别都不会覆盖最后可用的来源快照。
-     *
-     * @dataProvider retainedFailureProvider
      */
+    #[DataProvider('retainedFailureProvider')]
     public function testEveryFailureCategoryRetainsLastUsableSnapshot(string $failure): void
     {
         $url = 'https://example.test/retain-' . $failure;
@@ -376,7 +373,7 @@ class IpRiskRefreshServiceTest extends TestCase
     /**
      * 提供必须保留旧快照的全部固定失败类别。
      */
-    public function retainedFailureProvider(): array
+    public static function retainedFailureProvider(): array
     {
         return [
             'connection' => ['connection'],

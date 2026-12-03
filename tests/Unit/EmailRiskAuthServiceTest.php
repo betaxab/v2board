@@ -8,14 +8,14 @@ use App\Services\EmailRiskService;
 use Mockery;
 use RuntimeException;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class EmailRiskAuthServiceTest extends TestCase
 {
     /**
      * 验证邮件命中按单调规则更新状态并返回固定结果。
-     *
-     * @dataProvider registrationStatusProvider
      */
+    #[DataProvider('registrationStatusProvider')]
     public function testPrepareRegistrationAppliesMonotonicStatus(
         int $current,
         int $expected,
@@ -47,7 +47,7 @@ class EmailRiskAuthServiceTest extends TestCase
     /**
      * 提供邮件命中时的状态提升和深色保留用例。
      */
-    public function registrationStatusProvider(): array
+    public static function registrationStatusProvider(): array
     {
         return [
             'grey to red' => [0, 3, true],
@@ -179,10 +179,9 @@ class EmailRiskAuthServiceTest extends TestCase
 
     /**
      * 验证第二次保存返回失败或抛出异常后停止且不超过两次。
-     *
-     * @dataProvider fallbackFailureProvider
      * @param bool|\Throwable $fallbackResult
      */
+    #[DataProvider('fallbackFailureProvider')]
     public function testFallbackFailureStopsAfterTwoSaves($fallbackResult): void
     {
         $user = Mockery::mock(User::class)->makePartial();
@@ -209,7 +208,7 @@ class EmailRiskAuthServiceTest extends TestCase
     /**
      * 提供降级保存返回失败和抛出异常用例。
      */
-    public function fallbackFailureProvider(): array
+    public static function fallbackFailureProvider(): array
     {
         return [
             'false' => [false],
@@ -219,9 +218,8 @@ class EmailRiskAuthServiceTest extends TestCase
 
     /**
      * 验证未实际提升状态的分类结果不会触发降级保存。
-     *
-     * @dataProvider noPromotionOutcomeProvider
      */
+    #[DataProvider('noPromotionOutcomeProvider')]
     public function testNoPromotionNeverRetriesPersistence(array $outcome, int $status): void
     {
         $user = Mockery::mock(User::class)->makePartial();
@@ -238,7 +236,7 @@ class EmailRiskAuthServiceTest extends TestCase
     /**
      * 提供未命中、已红、已深和分类失败的无提升结果。
      */
-    public function noPromotionOutcomeProvider(): array
+    public static function noPromotionOutcomeProvider(): array
     {
         return [
             'not matched' => [[

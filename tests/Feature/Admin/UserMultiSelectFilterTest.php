@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class UserMultiSelectFilterTest extends TestCase
 {
@@ -46,7 +47,7 @@ class UserMultiSelectFilterTest extends TestCase
         parent::tearDown();
     }
 
-    /** @dataProvider matchingFilters */
+    #[DataProvider('matchingFilters')]
     public function testFiltersReturnMatchingUsers(array $filters, array $expected): void
     {
         $query = User::query()->orderBy('id');
@@ -54,7 +55,7 @@ class UserMultiSelectFilterTest extends TestCase
         $this->assertSame($expected, $query->pluck('id')->all());
     }
 
-    public function matchingFilters(): array
+    public static function matchingFilters(): array
     {
         return [
             'multiple statuses including zero' => [[['key' => 'verification_status', 'condition' => '=', 'value' => [0, 2]]], [1, 3, 5]],
@@ -70,7 +71,7 @@ class UserMultiSelectFilterTest extends TestCase
         ];
     }
 
-    /** @dataProvider invalidFilters */
+    #[DataProvider('invalidFilters')]
     public function testInvalidArrayFiltersAreRejected(array $filter): void
     {
         try {
@@ -83,7 +84,7 @@ class UserMultiSelectFilterTest extends TestCase
         }
     }
 
-    public function invalidFilters(): array
+    public static function invalidFilters(): array
     {
         return [
             'empty selection' => [['key' => 'group_id', 'condition' => '=', 'value' => []]],

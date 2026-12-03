@@ -6,6 +6,7 @@ use App\Services\IpRiskRefreshService;
 use Illuminate\Support\Facades\Artisan;
 use Mockery;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class RefreshIpRiskBlacklistCommandTest extends TestCase
 {
@@ -20,9 +21,8 @@ class RefreshIpRiskBlacklistCommandTest extends TestCase
 
     /**
      * 验证四种预期结果都只调用一次服务并以成功状态退出。
-     *
-     * @dataProvider outcomeProvider
      */
+    #[DataProvider('outcomeProvider')]
     public function testCommandDelegatesOnceAndReportsOnlyOutcomeCounts(string $outcome): void
     {
         $status = [
@@ -56,7 +56,7 @@ class RefreshIpRiskBlacklistCommandTest extends TestCase
     /**
      * 提供刷新服务的四种正常完成结果。
      */
-    public function outcomeProvider(): array
+    public static function outcomeProvider(): array
     {
         return [
             'success' => ['success'],

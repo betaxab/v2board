@@ -9,6 +9,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class EmailRiskRefreshServiceTest extends TestCase
 {
@@ -79,9 +80,8 @@ class EmailRiskRefreshServiceTest extends TestCase
 
     /**
      * 验证空白或仅整行注释的响应会替换为空来源快照。
-     *
-     * @dataProvider cleanEmptyBodyProvider
      */
+    #[DataProvider('cleanEmptyBodyProvider')]
     public function testCleanEmptyResponsesReplaceSourceWithNoRules(string $body): void
     {
         $url = 'https://example.test/empty.txt';
@@ -98,7 +98,7 @@ class EmailRiskRefreshServiceTest extends TestCase
     /**
      * 提供空白和三种受支持的整行注释响应。
      */
-    public function cleanEmptyBodyProvider(): array
+    public static function cleanEmptyBodyProvider(): array
     {
         return [
             'blank' => [" \r\n\t\n"],

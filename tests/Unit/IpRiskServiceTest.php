@@ -6,6 +6,7 @@ use App\Services\IpRiskService;
 use App\Utils\CacheKey;
 use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class IpRiskServiceTest extends TestCase
 {
@@ -63,9 +64,8 @@ class IpRiskServiceTest extends TestCase
 
     /**
      * 验证不可用快照始终按未命中处理。
-     *
-     * @dataProvider unusableSnapshotProvider
      */
+    #[DataProvider('unusableSnapshotProvider')]
     public function testUnusableSnapshotReturnsFalse(bool $storeSnapshot, $snapshot): void
     {
         if ($storeSnapshot) {
@@ -78,7 +78,7 @@ class IpRiskServiceTest extends TestCase
     /**
      * 提供缓存缺失和各种错误快照结构。
      */
-    public function unusableSnapshotProvider(): array
+    public static function unusableSnapshotProvider(): array
     {
         return [
             'cache miss' => [false, null],
@@ -93,9 +93,8 @@ class IpRiskServiceTest extends TestCase
 
     /**
      * 验证 IPv4、IPv6 和 CIDR 边界的匹配结果。
-     *
-     * @dataProvider blacklistRuleProvider
      */
+    #[DataProvider('blacklistRuleProvider')]
     public function testBlacklistRuleMatchesExpectedClient(string $rule, string $clientIp, bool $expected): void
     {
         $this->cacheSnapshot([$rule]);
@@ -106,7 +105,7 @@ class IpRiskServiceTest extends TestCase
     /**
      * 提供精确地址、CIDR 边界和地址族隔离用例。
      */
-    public function blacklistRuleProvider(): array
+    public static function blacklistRuleProvider(): array
     {
         return [
             'IPv4 exact hit' => ['203.0.113.7', '203.0.113.7', true],
@@ -128,14 +127,23 @@ class IpRiskServiceTest extends TestCase
             'IPv4 rule rejects IPv6' => ['203.0.113.7', '2001:db8::7', false],
             'IPv6 rule rejects IPv4' => ['2001:db8::7', '203.0.113.7', false],
             'IPv4 rule rejects mapped IPv6' => ['192.0.2.1', '::ffff:192.0.2.1', false],
+            'IPv6 rule accepts mapped IPv6' => ['::ffff:192.0.2.0/120', '::ffff:192.0.2.1', true],
         ];
+    }
+
+    /** 验证 IPv4 例外不会覆盖命中 IPv6 黑名单的映射地址。 */
+    public function testIpv4ExceptionDoesNotExemptMappedIpv6(): void
+    {
+        config(['v2board.ip_risk_exception_rules' => '192.0.2.0/24']);
+        $this->cacheSnapshot(['::ffff:192.0.2.0/120']);
+
+        $this->assertTrue((new IpRiskService())->isBlacklisted('::ffff:c000:201'));
     }
 
     /**
      * 验证精确地址和 CIDR 例外均优先于黑名单。
-     *
-     * @dataProvider exceptionPrecedenceProvider
      */
+    #[DataProvider('exceptionPrecedenceProvider')]
     public function testExceptionsOverrideBlacklist(string $blacklistRule, string $exceptionRule, string $clientIp): void
     {
         config(['v2board.ip_risk_exception_rules' => $exceptionRule]);
@@ -147,7 +155,7 @@ class IpRiskServiceTest extends TestCase
     /**
      * 提供精确地址与 CIDR 例外的交叉组合。
      */
-    public function exceptionPrecedenceProvider(): array
+    public static function exceptionPrecedenceProvider(): array
     {
         return [
             'exact over exact' => ['203.0.113.7', '203.0.113.7', '203.0.113.7'],
@@ -159,9 +167,8 @@ class IpRiskServiceTest extends TestCase
 
     /**
      * 验证运行时规则解析会规范化并稳定去重。
-     *
-     * @dataProvider ruleInputProvider
      */
+    #[DataProvider('ruleInputProvider')]
     public function testParseRuleLinesNormalizesValidRules($input): void
     {
         $this->assertSame([
@@ -193,7 +200,7 @@ class IpRiskServiceTest extends TestCase
     /**
      * 提供文本和数组两种规则输入。
      */
-    public function ruleInputProvider(): array
+    public static function ruleInputProvider(): array
     {
         return [
             'newline text' => [" 203.0.113.7\r\n\r\ninvalid\n198.51.100.0/24\r# comment\n203.0.113.7\n2001:db8::/32"],
@@ -211,9 +218,8 @@ class IpRiskServiceTest extends TestCase
 
     /**
      * 验证严格校验返回首个非法非空配置行。
-     *
-     * @dataProvider invalidRuleLineProvider
      */
+    #[DataProvider('invalidRuleLineProvider')]
     public function testFindInvalidRuleLineReturnsFirstInvalidEntry($input, array $expected): void
     {
         $this->assertSame($expected, (new IpRiskService())->findInvalidRuleLine($input));
@@ -222,7 +228,7 @@ class IpRiskServiceTest extends TestCase
     /**
      * 提供非法 CIDR 和注释配置行。
      */
-    public function invalidRuleLineProvider(): array
+    public static function invalidRuleLineProvider(): array
     {
         return [
             'multiple slashes' => ["\n203.0.113.0/24/1", ['line' => 2, 'value' => '203.0.113.0/24/1']],

@@ -8,14 +8,14 @@ use App\Services\IpRiskService;
 use Mockery;
 use RuntimeException;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class IpRiskAuthServiceTest extends TestCase
 {
     /**
      * 验证注册命中时按单调规则更新内存状态且只分类一次。
-     *
-     * @dataProvider registrationStatusProvider
      */
+    #[DataProvider('registrationStatusProvider')]
     public function testPrepareRegistrationAppliesMonotonicStatus(int $current, int $expected): void
     {
         $classifier = Mockery::mock(IpRiskService::class);
@@ -38,7 +38,7 @@ class IpRiskAuthServiceTest extends TestCase
     /**
      * 提供注册状态单调升级与深色保留用例。
      */
-    public function registrationStatusProvider(): array
+    public static function registrationStatusProvider(): array
     {
         return [
             'grey to red' => [0, 3],
@@ -140,9 +140,8 @@ class IpRiskAuthServiceTest extends TestCase
 
     /**
      * 验证登录命中时只为必要升级保存一次并始终记录命中。
-     *
-     * @dataProvider loginStatusProvider
      */
+    #[DataProvider('loginStatusProvider')]
     public function testEnforceLoginAppliesMonotonicStatusWithExpectedSaveCount(
         int $current,
         int $expected,
@@ -172,7 +171,7 @@ class IpRiskAuthServiceTest extends TestCase
     /**
      * 提供登录状态升级、保留和保存次数用例。
      */
-    public function loginStatusProvider(): array
+    public static function loginStatusProvider(): array
     {
         return [
             'grey to red' => [0, 3, 1],

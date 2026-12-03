@@ -3,6 +3,7 @@
 namespace Tests\Feature\Source;
 
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class AdminRiskSettingsBundleTest extends TestCase
 {
@@ -74,9 +75,8 @@ class AdminRiskSettingsBundleTest extends TestCase
 
     /**
      * 验证风控文本域直接保存原始换行字符串。
-     *
-     * @dataProvider riskTextareaProvider
      */
+    #[DataProvider('riskTextareaProvider')]
     public function testRiskTextareasPreserveRawNewlineStrings(string $field): void
     {
         $snippet = $this->snippetAround($this->bundleSource(), $field, 420);
@@ -90,7 +90,7 @@ class AdminRiskSettingsBundleTest extends TestCase
     /**
      * 提供两个需要保留换行的风控文本字段。
      */
-    public function riskTextareaProvider(): array
+    public static function riskTextareaProvider(): array
     {
         return [
             'subscription URLs' => ['ip_risk_blacklist_urls'],

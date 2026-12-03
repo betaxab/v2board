@@ -6,6 +6,7 @@ use App\Services\EmailRiskService;
 use App\Utils\CacheKey;
 use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class EmailRiskServiceTest extends TestCase
 {
@@ -71,9 +72,8 @@ class EmailRiskServiceTest extends TestCase
 
     /**
      * 验证不可用邮件快照始终按未命中处理。
-     *
-     * @dataProvider unusableSnapshotProvider
      */
+    #[DataProvider('unusableSnapshotProvider')]
     public function testUnusableSnapshotReturnsFalse(
         bool $storeSnapshot,
         $snapshot,
@@ -96,7 +96,7 @@ class EmailRiskServiceTest extends TestCase
     /**
      * 提供缓存缺失和各种错误邮件快照结构。
      */
-    public function unusableSnapshotProvider(): array
+    public static function unusableSnapshotProvider(): array
     {
         return [
             'cache miss' => [false, null, EmailRiskService::RESULT_SNAPSHOT_MISSING],
@@ -208,9 +208,8 @@ class EmailRiskServiceTest extends TestCase
 
     /**
      * 验证三种规则按各自边界匹配候选邮箱。
-     *
-     * @dataProvider matchingRuleProvider
      */
+    #[DataProvider('matchingRuleProvider')]
     public function testRuleMatchesExpectedCandidate(string $rule, string $email, bool $expected): void
     {
         $this->cacheSnapshot([$rule]);
@@ -221,7 +220,7 @@ class EmailRiskServiceTest extends TestCase
     /**
      * 提供前缀、关键词、完整邮箱和禁止别名归一化用例。
      */
-    public function matchingRuleProvider(): array
+    public static function matchingRuleProvider(): array
     {
         return [
             'prefix local start' => ['NAME-PREFIX,test123', 'test123-user@example.com', true],
@@ -241,9 +240,8 @@ class EmailRiskServiceTest extends TestCase
 
     /**
      * 验证结构非法的候选邮箱始终不会命中。
-     *
-     * @dataProvider malformedEmailProvider
      */
+    #[DataProvider('malformedEmailProvider')]
     public function testMalformedEmailNeverMatches(string $email): void
     {
         $this->cacheSnapshot(['NAME-KEYWORD,a']);
@@ -254,7 +252,7 @@ class EmailRiskServiceTest extends TestCase
     /**
      * 提供缺失、多余分隔符及空本地段或域名的邮箱。
      */
-    public function malformedEmailProvider(): array
+    public static function malformedEmailProvider(): array
     {
         return [
             'no at sign' => ['user.example.com'],

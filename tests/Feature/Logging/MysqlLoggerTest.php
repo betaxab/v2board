@@ -57,7 +57,7 @@ class MysqlLoggerTest extends TestCase
 
     public function testDatabaseExceptionWritesOnlyFixedMessageWithoutFormattingOrQuerying(): void
     {
-        $exception = new QueryException('insert into test values (?)', ['large payload'], new PDOException('Connection refused', 2002));
+        $exception = new QueryException('sqlite', 'insert into test values (?)', ['large payload'], new PDOException('Connection refused', 2002));
         $fallback = \Mockery::mock();
         Log::shouldReceive('channel')->once()->with('daily')->andReturn($fallback);
         $fallback->shouldReceive('error')->once()->with('Database failure');

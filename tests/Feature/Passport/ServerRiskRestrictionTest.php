@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class ServerRiskRestrictionTest extends TestCase
 {
@@ -61,9 +62,8 @@ class ServerRiskRestrictionTest extends TestCase
 
     /**
      * 验证红色和深色用户只获得稳定且唯一的虚假节点。
-     *
-     * @dataProvider restrictedStatusProvider
      */
+    #[DataProvider('restrictedStatusProvider')]
     public function testRestrictedUsersReceiveOnlyStableFakeServers(int $status): void
     {
         $user = $this->createUser(['verification_status' => $status]);
@@ -100,7 +100,7 @@ class ServerRiskRestrictionTest extends TestCase
     /**
      * 提供红色和深色受限状态。
      */
-    public function restrictedStatusProvider(): array
+    public static function restrictedStatusProvider(): array
     {
         return [
             'red' => [3],
