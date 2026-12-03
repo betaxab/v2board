@@ -11,14 +11,19 @@ if ! command -v git &> /dev/null; then
 fi
 
 git config --global --add safe.directory $(pwd)
-git fetch --all && git reset --hard origin/master && git pull origin master
-rm -rf composer.lock composer.phar
-wget https://github.com/composer/composer/releases/latest/download/composer.phar -O composer.phar
-php composer.phar update -vvv
+git fetch --all && git reset --hard origin/master && git pull origin master || exit 1
+
+if [ ! -s composer.lock ]; then
+    echo "composer.lock is missing or empty." >&2
+    exit 1
+fi
+
+rm -rf composer.phar
+wget https://github.com/composer/composer/releases/latest/download/composer.phar -O composer.phar || exit 1
+php composer.phar install -vvv || exit 1
 
 php_main_version=$(php -v | head -n 1 | cut -d ' ' -f 2 | cut -d '.' -f 1)
 if [ $php_main_version -ge 8 ]; then
-    php composer.phar require joanhey/adapterman
     if ! php -m | grep -q "pcntl"; then
         echo "Adding pcntl extension to cli-php.ini"
         sed -i '/extension=redis.so/a extension=pcntl.so' cli-php.ini

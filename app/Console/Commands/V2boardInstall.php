@@ -74,15 +74,11 @@ class V2boardInstall extends Command
             if (!$file) {
                 abort(500, '数据库文件不存在');
             }
-            $sql = str_replace("\n", "", $file);
-            $sql = preg_split("/;/", $sql);
-            if (!is_array($sql)) {
-                abort(500, '数据库文件格式有误');
-            }
             $this->info('正在导入数据库请稍等...');
-            foreach ($sql as $item) {
+            foreach (explode(';', $file) as $statement) {
+                if (trim($statement) === '') continue;
                 try {
-                    DB::select(DB::raw($item));
+                    DB::statement($statement);
                 } catch (\Exception $e) {
                 }
             }

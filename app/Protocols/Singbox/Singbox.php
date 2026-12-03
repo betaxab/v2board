@@ -11,7 +11,7 @@ class Singbox
     private $config;
     private $internalOutbounds = [];
 
-    public function __construct($user, $servers, array $options = null)
+    public function __construct($user, $servers, ?array $options = null)
     {
         $this->user = $user;
         $this->servers = $servers;

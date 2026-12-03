@@ -107,8 +107,11 @@ class IpRiskService
      */
     private function matchesAnyRule(string $clientIp, array $rules): bool
     {
+        // IPv4 映射的 IPv6 地址仍按 IPv6 规则匹配。
+        $isIpv6 = str_contains($clientIp, ':');
         foreach ($this->parseRuleLines($rules) as $rule) {
-            if (IpUtils::checkIp($clientIp, $rule)) {
+            $matches = $isIpv6 ? IpUtils::checkIp6($clientIp, $rule) : IpUtils::checkIp4($clientIp, $rule);
+            if ($matches) {
                 return true;
             }
         }

@@ -1,13 +1,13 @@
 #!/bin/bash
 
-rm -rf composer.phar
-wget https://github.com/composer/composer/releases/latest/download/composer.phar -O composer.phar
-php composer.phar install -vvv
-
-php_main_version=$(php -v | head -n 1 | cut -d ' ' -f 2 | cut -d '.' -f 1)
-if [ $php_main_version -ge 8 ]; then
-    php composer.phar require joanhey/adapterman
+if [ ! -s composer.lock ]; then
+    echo "composer.lock is missing or empty." >&2
+    exit 1
 fi
+
+rm -rf composer.phar
+wget https://github.com/composer/composer/releases/latest/download/composer.phar -O composer.phar || exit 1
+php composer.phar install -vvv || exit 1
 
 php artisan v2board:install
 

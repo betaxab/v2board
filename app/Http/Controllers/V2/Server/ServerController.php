@@ -9,80 +9,64 @@ use App\Utils\Helper;
 
 class ServerController extends Controller
 {
-    private $nodeInfo;
-    private $nodeId;
-    private $serverService;
-
-    public function __construct(Request $request)
-    {
-        $token = $request->input('token');
-
-        // token 为空（业务失败，不抛异常）
-        if (empty($token)) {
-            response()->json([
-                'status' => 'fail',
-                'message' => 'token is null'
-            ], 200)->send();
-            exit;
-        }
-
-        // token 错误
-        if ($token !== config('v2board.server_token')) {
-            response()->json([
-                'status' => 'fail',
-                'message' => 'token is error'
-            ], 200)->send();
-            exit;
-        }
-
-        $this->nodeId = $request->input('node_id');
-        $this->serverService = new ServerService();
-        $this->nodeInfo = $this->serverService->getServer($this->nodeId, "v2node");
-
-        // 节点不存在
-        if (!$this->nodeInfo) {
-            response()->json([
-                'status' => 'fail',
-                'message' => 'server is not exist'
-            ], 200)->send();
-            exit;
-        }
-    }
-
     // 后端获取配置
     public function config(Request $request)
     {
+        $token = $request->input('token');
+        if (empty($token)) {
+            return response()->json([
+                'status' => 'fail',
+                'message' => 'token is null',
+            ]);
+        }
+
+        if ($token !== config('v2board.server_token')) {
+            return response()->json([
+                'status' => 'fail',
+                'message' => 'token is error',
+            ]);
+        }
+
+        $serverService = new ServerService();
+        $nodeInfo = $serverService->getServer($request->input('node_id'), 'v2node');
+        if (!$nodeInfo) {
+            return response()->json([
+                'status' => 'fail',
+                'message' => 'server is not exist',
+            ]);
+        }
+
         $response = [
-            'listen_ip' => $this->nodeInfo->listen_ip,
-            'server_port' => $this->nodeInfo->server_port,
-            'network' => $this->nodeInfo->network,
-            'network_settings' => $this->nodeInfo->network_settings,
-            'trusted_x_forwarded_for'=> $this->nodeInfo->trusted_x_forwarded_for,
-            'protocol' => $this->nodeInfo->protocol,
-            'tls' => $this->nodeInfo->tls,
-            'tls_settings' => $this->nodeInfo->tls_settings,
-            'encryption' => $this->nodeInfo->encryption,
-            'encryption_settings' => $this->nodeInfo->encryption_settings,
-            'flow' => $this->nodeInfo->flow,
-            'cipher' => $this->nodeInfo->cipher,
-            'congestion_control' => $this->nodeInfo->congestion_control,
-            'zero_rtt_handshake' => $this->nodeInfo->zero_rtt_handshake ? true : false,
-            'up_mbps' => $this->nodeInfo->up_mbps,
-            'down_mbps' => $this->nodeInfo->down_mbps,
-            'obfs' => $this->nodeInfo->obfs,
-            'obfs_password' => $this->nodeInfo->obfs_password,
-            'padding_scheme' => $this->nodeInfo->padding_scheme
+            'listen_ip' => $nodeInfo->listen_ip,
+            'server_port' => $nodeInfo->server_port,
+            'network' => $nodeInfo->network,
+            'network_settings' => $nodeInfo->network_settings,
+            'trusted_x_forwarded_for'=> $nodeInfo->trusted_x_forwarded_for,
+            'protocol' => $nodeInfo->protocol,
+            'tls' => $nodeInfo->tls,
+            'tls_settings' => $nodeInfo->tls_settings,
+            'encryption' => $nodeInfo->encryption,
+            'encryption_settings' => $nodeInfo->encryption_settings,
+            'flow' => $nodeInfo->flow,
+            'cipher' => $nodeInfo->cipher,
+            'congestion_control' => $nodeInfo->congestion_control,
+            'zero_rtt_handshake' => $nodeInfo->zero_rtt_handshake ? true : false,
+            'up_mbps' => $nodeInfo->up_mbps,
+            'down_mbps' => $nodeInfo->down_mbps,
+            'obfs' => $nodeInfo->obfs,
+            'obfs_password' => $nodeInfo->obfs_password,
+            'padding_scheme' => $nodeInfo->padding_scheme
         ];
 
-        if ($this->nodeInfo->cipher === '2022-blake3-aes-128-gcm') {
-            $response['server_key'] = Helper::getServerKey($this->nodeInfo->created_at, 16);
+        if ($nodeInfo->cipher === '2022-blake3-aes-128-gcm') {
+            $response['server_key'] = Helper::getServerKey($nodeInfo->created_at, 16);
         }
 
-        if ($this->nodeInfo->cipher === '2022-blake3-aes-256-gcm') {
-            $response['server_key'] = Helper::getServerKey($this->nodeInfo->created_at, 32);
+        if ($nodeInfo->cipher === '2022-blake3-aes-256-gcm') {
+            $response['server_key'] = Helper::getServerKey($nodeInfo->created_at, 32);
         }
 
-        if ($this->nodeInfo->up_mbps == 0 && $this->nodeInfo->down_mbps == 0) {
+        if ($nodeInfo->up_mbps == 0 && $nodeInfo->down_mbps == 0) {
             $response['ignore_client_bandwidth'] = true;
         } else {
             $response['ignore_client_bandwidth'] = false;
@@ -95,8 +79,8 @@ class ServerController extends Controller
             'device_online_min_traffic' => (int)config('v2board.server_device_online_min_traffic', 0)
         ];
 
-        if ($this->nodeInfo['route_id']) {
-            $response['routes'] = $this->serverService->getRoutes($this->nodeInfo['route_id']);
+        if ($nodeInfo['route_id']) {
+            $response['routes'] = $serverService->getRoutes($nodeInfo['route_id']);
         }
 
         $rsp = json_encode($response);
