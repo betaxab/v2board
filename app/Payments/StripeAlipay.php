@@ -5,7 +5,8 @@
  */
 namespace App\Payments;
 
-use Stripe\Source;
+use Stripe\PaymentMethod;
+use Stripe\PaymentIntent;
 use Stripe\Stripe;
 
 class StripeAlipay {
@@ -31,6 +32,11 @@ class StripeAlipay {
                 'label' => 'WebHook密钥签名',
                 'description' => '',
                 'type' => 'input',
+            ],
+            'return_url' => [
+                'label' => '返回地址',
+                'description' => '支付完成后的返回地址，留空使用默认订单地址',
+                'type' => 'input',
             ]
         ];
     }
@@ -42,27 +48,45 @@ class StripeAlipay {
         if (!$exchange) {
             abort(500, __('Currency conversion has timed out, please try again later'));
         }
+        $return_url = $this->config['return_url'];
+        if (empty($return_url)) {
+            $return_url = $order['return_url'];
+        }
         Stripe::setApiKey($this->config['stripe_sk_live']);
-        $source = Source::create([
+
+        // Create a payment_methods
+        $paymentId = PaymentMethod::create([
+            'type' => 'alipay',
+            'metadata' => [
+                'user_id' => $order['user_id'],
+                'out_trade_no' => $order['trade_no'],
+                'identifier' => ''
+            ]
+        ]);
+        // Create a Payment Intent
+        $orderId=substr($order['trade_no'], -17);
+
+        $intent = PaymentIntent::create([
+            'payment_method_types' => ['alipay'],
             'amount' => floor($order['total_amount'] * $exchange),
             'currency' => $currency,
-            'type' => 'alipay',
-            'statement_descriptor' => $order['trade_no'],
+            'payment_method' => $paymentId,
+            'confirm' => true,
+            'statement_descriptor' => "ID#{$orderId}",
+            'description' => $order['trade_no'],
             'metadata' => [
                 'user_id' => $order['user_id'],
                 'out_trade_no' => $order['trade_no'],
                 'identifier' => ''
             ],
-            'redirect' => [
-                'return_url' => $order['return_url']
-            ]
+            'return_url' => $return_url
         ]);
-        if (!$source['redirect']['url']) {
+        if (!$intent['next_action']['alipay_handle_redirect']['url']) {
             abort(500, __('Payment gateway request failed'));
         }
         return [
             'type' => 1,
-            'data' => $source['redirect']['url']
+            'data' => $intent['next_action']['alipay_handle_redirect']['url']
         ];
     }
 
@@ -78,16 +102,25 @@ class StripeAlipay {
         } catch (\Stripe\Error\SignatureVerification $e) {
             abort(400);
         }
+
         switch ($event->type) {
-            case 'source.chargeable':
+            case 'payment_intent.succeeded':
                 $object = $event->data->object;
-                \Stripe\Charge::create([
-                    'amount' => $object->amount,
-                    'currency' => $object->currency,
-                    'source' => $object->id,
-                    'metadata' => json_decode($object->metadata, true)
-                ]);
+                if ($object->status === 'succeeded') {
+                    if (!isset($object->metadata->out_trade_no) && !isset($object->source->metadata)) {
+                        die('order error');
+                    }
+                    $metaData = isset($object->metadata->out_trade_no) ? $object->metadata : $object->source->metadata;
+
+                    $tradeNo = $metaData->out_trade_no;
+
+                    return [
+                        'trade_no' => $tradeNo,
+                        'callback_no' => $object->id
+                    ];
+                }
                 break;
+            // legacy
             case 'charge.succeeded':
                 $object = $event->data->object;
                 if ($object->status === 'succeeded') {
@@ -98,9 +131,26 @@ class StripeAlipay {
                     $tradeNo = $metaData->out_trade_no;
                     return [
                         'trade_no' => $tradeNo,
-                        'callback_no' => $object->id
+                        'callback_no' => $object->payment_method_details->alipay->transaction_id
                     ];
                 }
+                break;
+            // checkout
+            case 'checkout.session.completed':
+                $object = $event->data->object;
+                if ($object->payment_status === 'paid') {
+                    return [
+                        'trade_no' => $object->client_reference_id,
+                        'callback_no' => $object->payment_intent
+                    ];
+                }
+                break;
+            case 'checkout.session.async_payment_succeeded':
+                $object = $event->data->object;
+                return [
+                    'trade_no' => $object->client_reference_id,
+                    'callback_no' => $object->payment_intent
+                ];
                 break;
             default:
                 abort(500, 'event is not support');
@@ -110,7 +160,7 @@ class StripeAlipay {
 
     private function exchange($from, $to)
     {
-        $result = file_get_contents('https://api.exchangerate.host/latest?symbols=' . $to . '&base=' . $from);
+        $result = file_get_contents("https://api.exchangerate-api.com/v4/latest/{$from}");
         $result = json_decode($result, true);
         return $result['rates'][$to];
     }

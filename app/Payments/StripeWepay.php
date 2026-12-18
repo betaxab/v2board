@@ -5,10 +5,17 @@
  */
 namespace App\Payments;
 
-use Stripe\Source;
-use Stripe\Stripe;
+use Stripe\Event;
+use Stripe\Exception\SignatureVerificationException;
+use Stripe\Exception\UnexpectedValueException;
+use Stripe\PaymentMethod;
+use Stripe\StripeClient;
+use Stripe\Webhook;
 
-class StripeWepay {
+class StripeWepay
+{
+    private $config;
+
     public function __construct($config)
     {
         $this->config = $config;
@@ -37,80 +44,84 @@ class StripeWepay {
 
     public function pay($order)
     {
-        $currency = $this->config['currency'];
-        $exchange = $this->exchange('CNY', strtoupper($currency));
+        $currency = strtolower($this->config['currency']);
+        $exchange = $currency === 'cny' ? 1 : $this->exchange('CNY', strtoupper($currency));
         if (!$exchange) {
             abort(500, __('Currency conversion has timed out, please try again later'));
         }
-        Stripe::setApiKey($this->config['stripe_sk_live']);
-        $source = Source::create([
-            'amount' => floor($order['total_amount'] * $exchange),
-            'currency' => $currency,
-            'type' => 'wechat',
-            'statement_descriptor' => $order['trade_no'],
-            'metadata' => [
-                'user_id' => $order['user_id'],
-                'out_trade_no' => $order['trade_no'],
-                'identifier' => ''
+        $stripe = new StripeClient($this->config['stripe_sk_live']);
+        $orderId = substr($order['trade_no'], -17);
+        $metadata = [
+            'user_id' => $order['user_id'],
+            'out_trade_no' => $order['trade_no'],
+            'identifier' => '',
+        ];
+
+        $intent = $stripe->paymentIntents->create([
+            'payment_method_types' => [PaymentMethod::TYPE_WECHAT_PAY],
+            'payment_method_data' => [
+                'type' => PaymentMethod::TYPE_WECHAT_PAY,
+                'metadata' => $metadata,
             ],
-            'redirect' => [
-                'return_url' => $order['return_url']
-            ]
+            'payment_method_options' => [
+                'wechat_pay' => ['client' => 'web'],
+            ],
+            'amount' => (int) floor($order['total_amount'] * $exchange),
+            'currency' => $currency,
+            'confirm' => true,
+            'statement_descriptor' => "ID#{$orderId}",
+            'description' => $order['trade_no'],
+            'metadata' => $metadata,
+            'return_url' => $order['return_url'],
         ]);
-        if (!$source['wechat']['qr_code_url']) {
-            abort(500, __('Payment gateway request failed'));
+
+        $qrCode = $intent->next_action->wechat_pay_display_qr_code->data ?? null;
+        if (!is_string($qrCode) || trim($qrCode) === '') {
+            abort(502, __('Payment gateway request failed'));
         }
         return [
             'type' => 0,
-            'data' => $source['wechat']['qr_code_url']
+            'data' => $qrCode,
         ];
     }
 
     public function notify($params)
     {
-        \Stripe\Stripe::setApiKey($this->config['stripe_sk_live']);
+        $secret = $this->config['stripe_webhook_key'] ?? '';
+        if (empty($secret)) {
+            return false;
+        }
+
         try {
-            $event = \Stripe\Webhook::constructEvent(
-                request()->getContent() ?: json_encode($_POST),
-                $_SERVER['HTTP_STRIPE_SIGNATURE'],
-                $this->config['stripe_webhook_key']
+            $event = Webhook::constructEvent(
+                request()->getContent(),
+                request()->header('Stripe-Signature', ''),
+                $secret
             );
-        } catch (\Stripe\Error\SignatureVerification $e) {
-            abort(400);
+        } catch (SignatureVerificationException | UnexpectedValueException) {
+            return false;
         }
-        switch ($event->type) {
-            case 'source.chargeable':
-                $object = $event->data->object;
-                \Stripe\Charge::create([
-                    'amount' => $object->amount,
-                    'currency' => $object->currency,
-                    'source' => $object->id,
-                    'metadata' => json_decode($object->metadata, true)
-                ]);
-                break;
-            case 'charge.succeeded':
-                $object = $event->data->object;
-                if ($object->status === 'succeeded') {
-                    if (!isset($object->metadata->out_trade_no) && !isset($object->source->metadata)) {
-                        return('order error');
-                    }
-                    $metaData = isset($object->metadata->out_trade_no) ? $object->metadata : $object->source->metadata;
-                    $tradeNo = $metaData->out_trade_no;
-                    return [
-                        'trade_no' => $tradeNo,
-                        'callback_no' => $object->id
-                    ];
-                }
-                break;
-            default:
-                abort(500, 'event is not support');
+
+        if (!in_array($event->type, [Event::PAYMENT_INTENT_SUCCEEDED, Event::CHARGE_SUCCEEDED], true)) {
+            return false;
         }
-        return('success');
+
+        $object = $event->data->object;
+        // 旧版 Charge 的订单号可能只保存在 Source 上。
+        $tradeNo = $object->metadata->out_trade_no ?? $object->source->metadata->out_trade_no ?? null;
+        if (($object->status ?? null) !== 'succeeded' || empty($tradeNo) || empty($object->id)) {
+            return false;
+        }
+
+        return [
+            'trade_no' => $tradeNo,
+            'callback_no' => $object->id,
+        ];
     }
 
     private function exchange($from, $to)
     {
-        $result = file_get_contents('https://api.exchangerate.host/latest?symbols=' . $to . '&base=' . $from);
+        $result = file_get_contents("https://api.exchangerate-api.com/v4/latest/{$from}");
         $result = json_decode($result, true);
         return $result['rates'][$to];
     }
