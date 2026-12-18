@@ -176,6 +176,7 @@ class NodeApiCompatibilityTest extends TestCase
             'meta' => $hiddify['User-Agent'],
             'clashmeta' => $hiddify['User-Agent'],
             'verge' => 'Clash-Verge/v2.4.0',
+            'clashverge' => 'Clash-Verge/v2.4.0',
             'clash-verge' => 'Clash-Verge/v2.4.0',
             'flclash' => 'FlClash/v0.8.88',
             'nyanpasu' => 'Clash-Nyanpasu/v1.9.9',
@@ -199,6 +200,38 @@ class NodeApiCompatibilityTest extends TestCase
             ->assertOk()->assertJsonMissing(['domain_resolver' => 'local']);
         $this->get($path, ['User-Agent' => 'SFI/1.12.1 (Build 1; sing-box 1.12.1)'])
             ->assertOk()->assertJsonFragment(['tag' => '🇭🇰 HK-01', 'domain_resolver' => 'local']);
+    }
+
+    /** 首段已识别的客户端不应被后续兼容声明覆盖。 */
+    public function testSubscriptionPrefersFirstUserAgentToken(): void
+    {
+        $path = self::SUBSCRIPTION . '?token=subscriber';
+        foreach ([
+            'Shadowrocket/2615 (compatible; sing-box 1.12.0)' => 'STATUS=',
+            'Passwall/1.0;sing-box 1.12.0' => 'ss://',
+            'Passwall/1.0 (like FlClash HiddifyNext)' => 'ss://',
+        ] as $agent => $prefix) {
+            $body = $this->get($path, ['User-Agent' => $agent])->assertOk()->assertHeaderMissing('Profile-Title')->getContent();
+            $this->assertStringStartsWith($prefix, base64_decode($body, true) ?: '', $agent);
+        }
+        $stash = $this->get($path, ['User-Agent' => 'Stash/3.1.0; sing-box 1.12.0'])->assertOk();
+        $this->assertSame('Test Node', Yaml::parse($stash->getContent())['proxies'][0]['name']);
+    }
+
+    /** sing 和 singbox 作为完整别名生效，未知客户端仍收到旧版订阅提示。 */
+    public function testSingboxAliasesAndLegacyFallback(): void
+    {
+        $path = self::SUBSCRIPTION . '?token=subscriber';
+        foreach (['sing', 'singbox'] as $alias) {
+            $this->get($path . '&flag=' . $alias, ['User-Agent' => 'HiddifyNext/2.5.7'])
+                ->assertOk()->assertJsonFragment(['type' => 'shadowsocks', 'server' => 'node.example.test']);
+        }
+
+        $legacy = $this->get($path . '&flag=legacy')->assertOk()->getContent();
+        $this->assertStringContainsString('不受支持的客户端', rawurldecode(base64_decode($legacy, true)));
+        foreach (['Browsing/1.0', 'UnknownClient/2.0', ''] as $agent) {
+            $this->assertSame($legacy, $this->get($path, ['User-Agent' => $agent])->assertOk()->getContent(), $agent);
+        }
     }
 
     /** 旧版本仅返回升级提示，符合最低版本要求后下发真实节点。 */
