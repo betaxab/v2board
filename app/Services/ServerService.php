@@ -242,7 +242,7 @@ class ServerService
                 $this->getAvailableV2node($user)
             );
         }
-        $tmp = array_column($servers, 'sort');
+        $tmp = array_column($servers, 'name');
         array_multisort($tmp, SORT_ASC, $servers);
         return array_map(function ($server) {
             if (strpbrk((string) $server['port'], ',-') !== false) {
