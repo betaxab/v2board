@@ -8,8 +8,7 @@ use App\Protocols\ClashMeta;
 use App\Protocols\ClashNyanpasu;
 use App\Protocols\ClashVerge;
 use App\Protocols\FlClash;
-use App\Protocols\General;
-use App\Protocols\HiddifyNext;
+use App\Protocols\Legacy;
 use App\Protocols\Singbox;
 use App\Protocols\Stash;
 use App\Services\ServerService;
@@ -77,32 +76,32 @@ class ClientController extends Controller
         }
     }
 
-    /** 优先识别客户端自身的标识，避免兼容声明中的 Clash 或 sing-box 抢先匹配。 */
+    /** 优先匹配客户端首段，首段未命中时才使用完整 User-Agent 的匹配结果。 */
     private function resolveProtocol(string $flag): string
     {
+        $flag = trim($flag);
         if ($flag === '') {
-            return General::class;
+            return Legacy::class;
         }
-        $flag = str_replace('quantumult x', 'quantumult%20x', $flag);
-        if (str_contains($flag, 'hiddifynext')) {
-            return HiddifyNext::class;
-        }
-        if (str_contains($flag, 'flclash')) {
-            return FlClash::class;
-        }
-        if (str_contains($flag, 'sing')) {
-            return Singbox::class;
-        }
-
-        $aliases = ['meta' => 'clashmeta', 'verge' => 'clash-verge', 'clashverge' => 'clash-verge'];
-        $flag = $aliases[$flag] ?? $flag;
+        $flag = match ($flag) {
+            'meta' => 'clashmeta',
+            'verge', 'clashverge' => 'clash-verge',
+            'sing', 'singbox' => 'sing-box',
+            default => str_replace('quantumult x', 'quantumult%20x', $flag),
+        };
+        $firstPart = preg_split('/[\s;]+/', $flag, 2)[0];
+        $fallback = null;
         foreach (array_reverse(glob(app_path('Protocols/*.php'))) as $file) {
             $class = 'App\\Protocols\\' . basename($file, '.php');
-            if (str_contains($flag, get_class_vars($class)['flag'])) {
+            $keyword = get_class_vars($class)['flag'];
+            if (str_contains($firstPart, $keyword)) {
                 return $class;
             }
+            if ($fallback === null && str_contains($flag, $keyword)) {
+                $fallback = $class;
+            }
         }
-        return General::class;
+        return $fallback ?? Legacy::class;
     }
 
     private function setSubscribeInfoToServers(&$servers, $user)
