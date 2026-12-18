@@ -193,85 +193,42 @@ class StatController extends Controller
         ];
     }
 
+    /** 获取今日用户流量排行。 */
     public function getUserTodayRank()
     {
-        $startAt = strtotime(date('Y-m-d'));
-        $endAt = time();
-        $statistics = StatUser::select([
-            'user_id',
-            'server_rate',
-            'u',
-            'd',
-            DB::raw('(u+d) as total')
-        ])
-            ->where('record_at', '>=', $startAt)
-            ->where('record_at', '<', $endAt)
-            ->where('record_type', 'd')
-            ->limit(30)
-            ->orderBy('total', 'DESC')
-            ->get()
-            ->toArray();
-        $data = [];
-        $idIndexMap = [];
-        foreach ($statistics as $k => $v) {
-            $id = $statistics[$k]['user_id'];
-            $user = User::where('id', $id)->first();
-            $statistics[$k]['email'] = empty($user) ? "null" : $user['email'];
-            $statistics[$k]['total'] = $statistics[$k]['total'] * $statistics[$k]['server_rate'] / 1073741824;
-            if (isset($idIndexMap[$id])) {
-                $index = $idIndexMap[$id];
-                $data[$index]['total'] += $statistics[$k]['total'];
-            } else {
-                unset($statistics[$k]['server_rate']);
-                $data[] = $statistics[$k];
-                $idIndexMap[$id] = count($data) - 1;
-            }
-        }
-        array_multisort(array_column($data, 'total'), SORT_DESC, $data);
-        return [
-            'data' => array_slice($data, 0, 15)
-        ];
+        return $this->getUserTrafficRank(today()->timestamp, now()->timestamp);
     }
 
+    /** 获取昨日用户流量排行。 */
     public function getUserLastRank()
     {
-        $startAt = strtotime('-1 day', strtotime(date('Y-m-d')));
-        $endAt = strtotime(date('Y-m-d'));
-        $statistics = StatUser::select([
-            'user_id',
-            'server_rate',
-            'u',
-            'd',
-            DB::raw('(u+d) as total')
-        ])
+        $today = today();
+        return $this->getUserTrafficRank($today->copy()->subDay()->timestamp, $today->timestamp);
+    }
+
+    /** 合并每个用户的全部倍率记录，按计费流量取前十五名。 */
+    private function getUserTrafficRank(int $startAt, int $endAt): array
+    {
+        $statistics = StatUser::select('user_id')
+            ->selectRaw('SUM(u) AS u, SUM(d) AS d, SUM((u + d) * server_rate) AS total')
             ->where('record_at', '>=', $startAt)
             ->where('record_at', '<', $endAt)
             ->where('record_type', 'd')
-            ->limit(30)
-            ->orderBy('total', 'DESC')
-            ->get()
-            ->toArray();
-        $data = [];
-        $idIndexMap = [];
-        foreach ($statistics as $k => $v) {
-            $id = $statistics[$k]['user_id'];
-            $user = User::where('id', $id)->first();
-            $statistics[$k]['email'] = empty($user) ? "null" : $user['email'];
-            $statistics[$k]['total'] = $statistics[$k]['total'] * $statistics[$k]['server_rate'] / 1073741824;
-            if (isset($idIndexMap[$id])) {
+            ->groupBy('user_id')
+            ->orderByDesc('total')
+            ->orderBy('user_id')
+            ->limit(15)
+            ->get();
 
-                $index = $idIndexMap[$id];
-                $data[$index]['total'] += $statistics[$k]['total'];
-            } else {
-                unset($statistics[$k]['server_rate']);
-                $data[] = $statistics[$k];
-                $idIndexMap[$id] = count($data) - 1;
-            }
+        $emails = User::whereIn('id', $statistics->pluck('user_id'))->pluck('email', 'id');
+        foreach ($statistics as $row) {
+            $row->email = $emails[$row->user_id] ?? 'null';
+            $row->u = (int) $row->u;
+            $row->d = (int) $row->d;
+            $row->total = $row->total / 1073741824;
         }
-        array_multisort(array_column($data, 'total'), SORT_DESC, $data);
-        return [
-            'data' => array_slice($data, 0, 15)
-        ];
+
+        return ['data' => $statistics->toArray()];
     }
 
     public function getStatUser(Request $request)
