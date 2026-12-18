@@ -7,9 +7,11 @@ use App\Protocols\Clash;
 use App\Protocols\ClashMeta;
 use App\Protocols\ClashNyanpasu;
 use App\Protocols\ClashVerge;
+use App\Protocols\FlClash;
 use App\Protocols\General;
-use App\Protocols\Singbox\Singbox;
-use App\Protocols\Singbox\SingboxOld;
+use App\Protocols\HiddifyNext;
+use App\Protocols\Singbox;
+use App\Protocols\Stash;
 use App\Services\ServerService;
 use App\Services\UserService;
 use App\Utils\Helper;
@@ -19,43 +21,26 @@ class ClientController extends Controller
 {
     public function subscribe(Request $request)
     {
-        $flag = $request->input('flag')
-            ?? ($_SERVER['HTTP_USER_AGENT'] ?? '');
-        $flag = strtolower($flag);
+        $flag = strtolower((string) ($request->input('flag') ?? $request->userAgent()));
         $user = $request->user;
         // account not expired and is not banned.
         $userService = new UserService();
         if ($userService->isAvailable($user)) {
             $serverService = new ServerService();
             $servers = $serverService->getAvailableServers($user);
-            $protocol = null;
-            if ($flag) {
-                if (!strpos($flag, 'sing')) {
-                    $this->setSubscribeInfoToServers($servers, $user);
-                    foreach (array_reverse(glob(app_path('Protocols') . '/*.php')) as $file) {
-                        $file = 'App\\Protocols\\' . basename($file, '.php');
-                        if (strpos($flag, get_class_vars($file)['flag']) !== false) {
-                            $protocol = $file;
-                            break;
-                        }
-                    }
-                }
-                if ($protocol === null && strpos($flag, 'sing') !== false) {
-                    $version = null;
-                    if (preg_match('/sing-box\s+([0-9.]+)/i', $flag, $matches)) {
-                        $version = $matches[1];
-                    }
-                    if (!is_null($version) && $version >= '1.12.0') {
-                        $protocol = Singbox::class;
-                    } else {
-                        $protocol = SingboxOld::class;
-                    }
-                }
+            $protocol = $this->resolveProtocol($flag);
+            $handlesSubscribeInfo = in_array($protocol, [
+                Clash::class, ClashMeta::class, ClashNyanpasu::class,
+                ClashVerge::class, FlClash::class, Stash::class,
+                Singbox::class,
+            ], true);
+            if ($flag && !$handlesSubscribeInfo) {
+                $this->setSubscribeInfoToServers($servers, $user);
             }
 
             $allowInsecureWithoutPin = in_array($protocol, [
                 Clash::class, ClashMeta::class, ClashNyanpasu::class, ClashVerge::class,
-                Singbox::class, SingboxOld::class,
+                FlClash::class, Singbox::class,
             ], true);
             foreach ($servers as $key => $server) {
                 $type = $server['type'] === 'v2node' ? $server['protocol'] : $server['type'];
@@ -88,9 +73,36 @@ class ClientController extends Controller
                 }
             }
 
-            $protocol = $protocol ?? General::class;
-            return (new $protocol($user, $servers))->handle();
+            return (new $protocol($user, $servers, $request->boolean('emoji')))->handle();
         }
+    }
+
+    /** 优先识别客户端自身的标识，避免兼容声明中的 Clash 或 sing-box 抢先匹配。 */
+    private function resolveProtocol(string $flag): string
+    {
+        if ($flag === '') {
+            return General::class;
+        }
+        $flag = str_replace('quantumult x', 'quantumult%20x', $flag);
+        if (str_contains($flag, 'hiddifynext')) {
+            return HiddifyNext::class;
+        }
+        if (str_contains($flag, 'flclash')) {
+            return FlClash::class;
+        }
+        if (str_contains($flag, 'sing')) {
+            return Singbox::class;
+        }
+
+        $aliases = ['meta' => 'clashmeta', 'verge' => 'clash-verge', 'clashverge' => 'clash-verge'];
+        $flag = $aliases[$flag] ?? $flag;
+        foreach (array_reverse(glob(app_path('Protocols/*.php'))) as $file) {
+            $class = 'App\\Protocols\\' . basename($file, '.php');
+            if (str_contains($flag, get_class_vars($class)['flag'])) {
+                return $class;
+            }
+        }
+        return General::class;
     }
 
     private function setSubscribeInfoToServers(&$servers, $user)

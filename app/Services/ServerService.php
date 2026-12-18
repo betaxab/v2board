@@ -245,7 +245,7 @@ class ServerService
         $tmp = array_column($servers, 'sort');
         array_multisort($tmp, SORT_ASC, $servers);
         return array_map(function ($server) {
-            if (strpos($server['port'], '-')) {
+            if (strpbrk((string) $server['port'], ',-') !== false) {
                 $server['mport'] = (string)$server['port'];
             } else {
                 $server['port'] = (int)$server['port'];

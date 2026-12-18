@@ -1,6 +1,7 @@
 <?php
 
 namespace App\Protocols;
+
 use App\Utils\Helper;
 
 class SSRPlus
@@ -8,19 +9,30 @@ class SSRPlus
     public $flag = 'ssrplus';
     private $servers;
     private $user;
+    private $emoji;
 
-    public function __construct($user, $servers)
+    /** 保存订阅用户、节点列表和客户端选项。 */
+    public function __construct($user, $servers, $emoji = false)
     {
         $this->user = $user;
         $this->servers = $servers;
+        $this->emoji = $emoji;
     }
 
+    /** 按客户端要求生成订阅内容。 */
     public function handle()
     {
+        $servers = $this->servers;
+        $user = $this->user;
+
+        $emoji = (bool) $this->emoji;
+
         $uri = '';
 
-        foreach ($this->servers as $server) {
-            $uri .= Helper::buildUri($this->user['uuid'], $server);
+        foreach ($servers as $server) {
+            $server['name'] = $emoji ? Helper::addEmoji($server['name']) : $server['name'];
+
+            $uri .= Helper::buildUri($user['uuid'], $server);
         }
         return base64_encode($uri);
     }

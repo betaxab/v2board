@@ -9,30 +9,55 @@ class QuantumultX
     public $flag = 'quantumult%20x';
     private $servers;
     private $user;
+    private $emoji;
 
-    public function __construct($user, $servers)
+    /** 保存订阅用户、节点列表和客户端选项。 */
+    public function __construct($user, $servers, $emoji = false)
     {
         $this->user = $user;
         $this->servers = $servers;
+        $this->emoji = $emoji;
     }
 
+    /** 按客户端要求生成订阅内容。 */
     public function handle()
     {
         $servers = $this->servers;
         $user = $this->user;
+
+        $emoji = (bool) $this->emoji;
+
+        $userAgent = request()->userAgent() ?? '';
+
+        // Quantumult%20X/1.6.0 (iPhone16,2; iOS 18.5)
+        if (preg_match('/Quantumult(?:%20| )X\/?([\w\.\-]+)/i', $userAgent, $matches)) {
+            $version = $matches[1];
+            if (version_compare($version, '1.6.0', '<')) {
+                // 低版本
+                return $this->handleOldClient();
+            }
+        } else {
+            // 未识别 QX 版本
+            return $this->handleOldClient();
+        }
+
         $uri = '';
+        $firstNodeUri = null;
         $upload = $user['u'] ?? 0;
         $download = $user['d'] ?? 0;
         $total = $user['transfer_enable'] ?? 0;
         $expire = $user['expired_at'] ?? 0;
         $uuid = $user['uuid'] ?? '';
 
-        header("subscription-userinfo: upload={$upload}; download={$download}; total={$total}; expire={$expire}");
-
         foreach ($servers as $item) {
+            // 处理 v2node 协议
             if (($item['type'] ?? null) === 'v2node' && isset($item['protocol'])) {
                 $item['type'] = $item['protocol'];
             }
+
+            // Emoji 处理
+            $item['name'] = $emoji ? Helper::addEmoji($item['name']) : $item['name'];
+
             // QX 不支持 shadow-tls
             $tlsSettings = $item['tls_settings'] ?? [];
             if (($item['type'] ?? null) === 'shadowsocks'
@@ -42,11 +67,13 @@ class QuantumultX
                 continue;
             }
 
-            // 提前过滤不支持的传输协议 (QX 不支持 gRPC, HTTPUpgrade, XHTTP)
+            // 提前过滤不支持的传输协议 (QX 不支持 gRPC, HTTPUpgrade, mKCP, XHTTP)
             $network = $item['network'] ?? 'tcp';
-            if (in_array($network, ['grpc', 'httpupgrade', 'xhttp'])) {
+            if (in_array($network, ['grpc', 'httpupgrade', 'kcp', 'xhttp'])) {
                 continue;
             }
+
+            $uriLengthBefore = strlen($uri);
 
             switch ($item['type']) {
                 case 'shadowsocks':
@@ -65,11 +92,79 @@ class QuantumultX
                     $uri .= self::buildAnyTLS($uuid, $item);
                     break;
             }
+
+            if ($firstNodeUri === null && strlen($uri) > $uriLengthBefore) {
+                $firstNodeUri = substr($uri, $uriLengthBefore);
+            }
         }
 
-        return base64_encode($uri);
+        if ($firstNodeUri !== null) {
+            $uri = self::buildNoticeNodes($firstNodeUri) . $uri;
+        }
+
+        return response(base64_encode($uri))->header('subscription-userinfo',
+            "upload={$upload}; download={$download}; total={$total}; expire={$expire}"
+        );
     }
 
+    /** 复制首个可用节点并添加兼容性提示。 */
+    private static function buildNoticeNodes($firstNodeUri)
+    {
+        $messages = [
+            '警告：该应用对新协议支持消极，由于不支持新协议',
+            '您无法在本应用上使用全部服务器',
+            '建议您更换 Shadowrocket 或者 Stash 等',
+        ];
+
+        $uri = '';
+
+        foreach ($messages as $message) {
+            $uri .= self::replaceNodeTag($firstNodeUri, $message);
+        }
+
+        return $uri;
+    }
+
+    /** 替换节点标签并保留原有连接参数。 */
+    private static function replaceNodeTag($nodeUri, $tag)
+    {
+        $nodeUri = rtrim($nodeUri, "\r\n");
+
+        if (preg_match('/(^|,)\s*tag=/i', $nodeUri)) {
+            $nodeUri = preg_replace_callback('/(^|,)\s*tag=[^,\r\n]*/i', function ($matches) use ($tag) {
+                return $matches[1] . 'tag=' . $tag;
+            }, $nodeUri, 1);
+        } else {
+            $nodeUri .= ",tag={$tag}";
+        }
+
+        return $nodeUri . "\r\n";
+    }
+
+    /** 生成仅含升级提示的旧版客户端订阅。 */
+    private static function handleOldClient()
+    {
+        $messages = [
+            "Quantumult X 版本太低已失效",
+            "请在 App Store 中更新至最新版本",
+            "更新完毕后需手动更新订阅方可使用",
+            "请今后务必保持使用最新版本客户端",
+            "不要再等不能用了再更新",
+            "新版会带来新特性支持",
+            "并解决潜在的安全问题",
+            "代理工具，保持更新是很有必要的"
+        ];
+
+        $uri = '';
+
+        foreach ($messages as $msg) {
+            $uri .= "shadowsocks=demo.com:1, method=aes-128-gcm, password=00000000-0000-0000-0000-000000000000, tag={$msg}\r\n";
+        }
+
+        return $uri;
+    }
+
+    /** 生成 Shadowsocks 节点及其插件配置。 */
     public static function buildShadowsocks($password, $server)
     {
         // Standardization v2_server_shadowsocks -> v2node format
@@ -109,7 +204,7 @@ class QuantumultX
             $config[] = 'obfs=http';
 
             $netSettings = $server['network_settings'] ?? [];
-            $host = $netSettings['headers']['Host'] ?? $netSettings['Host'] ?? null;
+            $host = $netSettings['headers']['Host'] ?? $netSettings['Host'] ?? $server['obfs-host'] ?? null;
             $path = $netSettings['path'] ?? null;
 
             if ($host) $config[] = "obfs-host={$host}";
@@ -127,6 +222,7 @@ class QuantumultX
         return $uri;
     }
 
+    /** 生成 VMess 节点并兼容旧版传输和 TLS 字段。 */
     public static function buildVmess($uuid, $server)
     {
         // Standardization v2_server_vmess -> v2node format
@@ -212,7 +308,7 @@ class QuantumultX
                 $path = $header['request']['path'][0] ?? null;
             }
         } elseif ($network === 'ws') {
-            $host = $netSettings['headers']['Host'] ?? null;
+            $host = Helper::getWebSocketHost($netSettings);
             $path = $netSettings['path'] ?? null;
         }
 
@@ -229,6 +325,7 @@ class QuantumultX
         return $uri;
     }
 
+    /** 生成 VLESS 节点及其传输和 Reality 参数。 */
     public static function buildVless($uuid, $server)
     {
         // 配置生成
@@ -241,7 +338,7 @@ class QuantumultX
         ];
 
         // fast-open (REALITY: false, Others: true)
-        $config[] = ($server['tls'] == 2) ? 'fast-open=false' : 'fast-open=true';
+        $config[] = (($server['tls'] ?? 0) == 2) ? 'fast-open=false' : 'fast-open=true';
 
         if (!empty($server['encryption']) && isset($server['encryption_settings']) && !empty($server['encryption_settings'])) {
             // QX does not support VLESS encryption?
@@ -304,7 +401,7 @@ class QuantumultX
                 $path = $header['request']['path'][0] ?? null;
             }
         } elseif ($network === 'ws') {
-            $host = $netSettings['headers']['Host'] ?? null;
+            $host = Helper::getWebSocketHost($netSettings);
             $path = $netSettings['path'] ?? null;
         }
 
@@ -321,6 +418,7 @@ class QuantumultX
         return $uri;
     }
 
+    /** 生成 Trojan 节点及其传输和 TLS 参数。 */
     public static function buildTrojan($password, $server)
     {
         // Standardization v2_server_trojan -> v2node format
@@ -367,7 +465,7 @@ class QuantumultX
             // When using websocket over tls you should not set over-tls and tls-host options anymore, instead set obfs=wss and obfs-host options.
             $config[] = 'obfs=wss';
 
-            $host = $netSettings['headers']['Host'] ?? null;
+            $host = Helper::getWebSocketHost($netSettings);
             $path = $netSettings['path'] ?? null;
 
             if (empty($host) && !empty($sni)) {
@@ -389,7 +487,8 @@ class QuantumultX
     }
 
     // anytls=example.com:443, password=pwd, over-tls=true, tls-host=apple.com, reality-base64-pubkey=..., reality-hex-shortid=..., udp-relay=true, tag=anytls-reality-tls-01
-    public static function buildAnytls($password, $server)
+    /** 生成 AnyTLS 节点及其 TLS 参数。 */
+    public static function buildAnyTLS($password, $server)
     {
         $config = [
             "anytls={$server['host']}:{$server['port']}",

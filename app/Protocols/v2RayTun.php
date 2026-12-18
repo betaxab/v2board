@@ -9,20 +9,27 @@ class v2RayTun
     public $flag = 'v2raytun';
     private $servers;
     private $user;
+    private $emoji;
     private $options;
 
-    public function __construct($user, $servers, ?array $options = null)
+    /** 保存订阅用户、节点列表和客户端选项。 */
+    public function __construct($user, $servers, bool|array|null $emoji = false, ?array $options = null)
     {
         $this->user = $user;
         $this->servers = $servers;
-        $this->options = $options ?? [];
+        $this->emoji = $emoji === true;
+        $this->options = is_array($emoji) ? $emoji : ($options ?? []);
     }
 
+    /** 按客户端要求生成订阅内容。 */
     public function handle()
     {
         // 节点组内容，和 V2rayNG 一致
+        $emoji = (bool) $this->emoji;
         $uri = '';
         foreach ($this->servers as $server) {
+            $server['name'] = $emoji ? Helper::addEmoji($server['name']) : $server['name'];
+
             $uri .= Helper::buildUri($this->user['uuid'], $server);
         }
         $body = base64_encode($uri);
@@ -65,7 +72,7 @@ class v2RayTun
         return $response;
     }
 
-    // profile-title 支持 base64 和原文
+    /** 按客户端选项编码订阅标题。 */
     protected function getProfileTitle($appName)
     {
         if (!empty($this->options['profile_title_base64'])) {
@@ -74,7 +81,7 @@ class v2RayTun
         return $appName;
     }
 
-    // subscription-userinfo
+    /** 拼接流量与到期时间响应头。 */
     protected function getUserInfoHeader($user)
     {
         $parts = [];
@@ -85,7 +92,7 @@ class v2RayTun
         return implode('; ', $parts);
     }
 
-    // announce 支持 base64 和原文
+    /** 按客户端选项编码订阅公告。 */
     protected function getAnnounceHeader($announce)
     {
         if (isset($this->options['announce_base64']) && $this->options['announce_base64']) {

@@ -49,7 +49,7 @@ class Helper
         if ($special) {
             $chars .= '!@#$?|{/:%^&*()-_[]}<>=+,.';
         }
-        
+
         $str = '';
         $max = strlen($chars) - 1;
         for ($i = 0; $i < $len; $i++) {
@@ -103,8 +103,8 @@ class Helper
         $path = config('v2board.subscribe_path', '/api/v1/client/subscribe');
         if (empty($path)) {
             $path = '/api/v1/client/subscribe';
-        } 
-        $subscribeUrls = explode(',', config('v2board.subscribe_url'));
+        }
+        $subscribeUrls = array_map('trim', explode(',', (string) config('v2board.subscribe_url')));
         $subscribeUrl = $subscribeUrls[rand(0, count($subscribeUrls) - 1)];
         switch ($submethod) {
             case 0:
@@ -173,6 +173,18 @@ class Helper
         if ($server['type'] == 'v2node') {
             $server['type'] = $server['protocol'];
         }
+        $server['network'] ??= 'tcp';
+        if (in_array($server['type'], ['vmess', 'vless'], true)) {
+            $server['tls'] ??= 0;
+        }
+        if ($server['type'] === 'hysteria') {
+            if ((int) ($server['version'] ?? 1) !== 2) {
+                return '';
+            }
+            $server['type'] = 'hysteria2';
+            $server['tls_settings']['server_name'] ??= $server['server_name'] ?? '';
+            $server['tls_settings']['allow_insecure'] ??= $server['insecure'] ?? 0;
+        }
         $method = "build" . ucfirst($server['type']) . "Uri";
 
         if (method_exists(self::class, $method)) {
@@ -180,6 +192,17 @@ class Helper
         }
 
         return '';
+    }
+
+    /** 为只接受单个 Host 的客户端提取首个非空 WebSocket 主机名。 */
+    public static function getWebSocketHost(array $settings): ?string
+    {
+        foreach ((array) ($settings['headers']['Host'] ?? []) as $host) {
+            if (is_string($host) && trim($host) !== '') {
+                return trim($host);
+            }
+        }
+        return null;
     }
 
     public static function getTlsCertificateFingerprint(array $server): ?string
@@ -249,7 +272,7 @@ class Helper
                 'port' => (string)$server['port'],
             ];
             $uri .= '?shadow-tls=' . rawurlencode(base64_encode(json_encode($shadowTlsConfig)));
-        } else if ($server['obfs'] == 'http') {
+        } else if (($server['obfs'] ?? null) === 'http') {
             $uri .= "?plugin=obfs-local;obfs=http;obfs-host={$server['obfs-host']};path={$server['obfs-path']}";
         } else if ((($server['network'] ?? null) == 'http') && isset($server['network_settings']['Host'])) {
             $path = $server['network_settings']['path'] ?? '/';
@@ -285,10 +308,10 @@ class Helper
                 $config['pcs'] = $tlsSettings['pinned_peer_cert_sha256'];
             }
         }
-        
+
         $network = (string)$server['network'];
         $networkSettings = $server['networkSettings'] ?? ($server['network_settings'] ?? []);
-    
+
         switch ($network) {
             case 'tcp':
                 if (!empty($networkSettings['header']['type']) && $networkSettings['header']['type'] === 'http') {
@@ -297,13 +320,13 @@ class Helper
                     $config['path'] = $networkSettings['header']['request']['path'][0] ?? null;
                 }
                 break;
-    
+
             case 'ws':
                 $config['path'] = $networkSettings['path'] ?? null;
                 $config['host'] = $networkSettings['headers']['Host'] ?? null;
                 isset($networkSettings['security']) && $config['scy'] = $networkSettings['security'];
                 break;
-    
+
             case 'grpc':
                 $config['path'] = $networkSettings['serviceName'] ?? null;
                 break;
@@ -319,7 +342,7 @@ class Helper
                 $config['path'] = $networkSettings['path'] ?? null;
                 $config['host'] = $networkSettings['host'] ?? null;
                 break;
-            
+
             case 'xhttp':
                 $config['path'] = $networkSettings['path'] ?? null;
                 $config['host'] = $networkSettings['host'] ?? null;
@@ -345,7 +368,7 @@ class Helper
             "quicSecurity" => "none",
             "serviceName" => "",
             "security" => $server['tls'] != 0 ? ($server['tls'] == 2 ? "reality" : "tls") : "",
-            "flow" => $server['flow'],
+            "flow" => $server['flow'] ?? '',
             "fp" => $tlsSettings['fingerprint'] ?? 'chrome',
             "insecure" => $tlsSettings['allow_insecure'] ?? 0,
         ];
@@ -421,30 +444,6 @@ class Helper
         return "trojan://{$password}@" . self::formatHost($server['host']) . ":{$server['port']}?{$query}#". rawurlencode($server['name']) . "\r\n";
     }
 
-    public static function buildHysteriaUri($password, $server)
-    {
-        $remote = self::formatHost($server['host']);
-        $name = self::encodeURIComponent($server['name']);
-
-        $parts = explode(",", $server['port']);
-        $firstPort = strpos($parts[0], '-') !== false ? explode('-', $parts[0])[0] : $parts[0];
-
-        $uri = $server['version'] == 2 ?
-            "hysteria2://{$password}@{$remote}:{$firstPort}/?insecure={$server['insecure']}&sni={$server['server_name']}" :
-            "hysteria://{$remote}:{$firstPort}/?protocol=udp&auth={$password}&insecure={$server['insecure']}&peer={$server['server_name']}&upmbps={$server['down_mbps']}&downmbps={$server['up_mbps']}";
-
-        if (isset($server['obfs']) && isset($server['obfs_password'])) {
-            $obfs_password = rawurlencode($server['obfs_password']);
-            $uri .= $server['version'] == 2 ? 
-                "&obfs={$server['obfs']}&obfs-password={$obfs_password}" :
-                "&obfs={$server['obfs']}&obfsParam{$obfs_password}";
-        }
-        if (count($parts) !== 1 || strpos($parts[0], '-') !== false) {
-            $uri .= "&mport={$server['mport']}";
-        }
-        return "{$uri}#{$name}\r\n";
-    }
-
     public static function buildHysteria2Uri($password, $server)
     {
         $remote = self::formatHost($server['host']);
@@ -470,7 +469,7 @@ class Helper
             $uri .= "&obfs={$server['obfs']}&obfs-password={$obfs_password}";
         }
         if (count($parts) !== 1 || strpos($parts[0], '-') !== false) {
-            $uri .= "&mport={$server['mport']}";
+            $uri .= '&mport=' . ($server['mport'] ?? $server['port']);
         }
         return "{$uri}#{$name}\r\n";
     }
@@ -481,10 +480,10 @@ class Helper
         $config = [
             'sni' => $server['server_name'] ?? ($tlsSettings['server_name'] ?? ''),
             'alpn'=> 'h3',
-            'congestion_control' => $server['congestion_control'],
+            'congestion_control' => $server['congestion_control'] ?? 'cubic',
             'allow_insecure' => $server['insecure'] ?? ($tlsSettings['allow_insecure'] ?? 0),
-            'disable_sni' => $server['disable_sni'],
-            'udp_relay_mode' => $server['udp_relay_mode'],
+            'disable_sni' => $server['disable_sni'] ?? 0,
+            'udp_relay_mode' => $server['udp_relay_mode'] ?? 'native',
             'pcs' => $tlsSettings['pinned_peer_cert_sha256'] ?? '',
         ];
 
@@ -638,5 +637,140 @@ class Helper
         $config['host'] = $settings['host'] ?? '';
         $config['mode'] = $settings['mode'] ?? 'auto';
         $config['extra'] = isset($settings['extra']) ? json_encode($settings['extra'], JSON_UNESCAPED_SLASHES) : null;
+    }
+
+    private static $emoji = [
+        "🇦🇷" => [
+            "AR"
+        ],
+        "🇦🇹" => [
+            "AT"
+        ],
+        "🇦🇺" => [
+            "AU"
+        ],
+        "🇧🇷" => [
+            "BR"
+        ],
+        "🇨🇦" => [
+            "CA"
+        ],
+        "🇨🇭" => [
+            "CH"
+        ],
+        "🇩🇪" => [
+            "DE"
+        ],
+        "🇫🇮" => [
+            "FI"
+        ],
+        "🇫🇷" => [
+            "FR"
+        ],
+        "🇬🇧" => [
+            "GB"
+        ],
+        "🇭🇺" => [
+            "HU"
+        ],
+        "🇮🇩" => [
+            "ID"
+        ],
+        "🇮🇪" => [
+            "IE"
+        ],
+        "🇮🇳" => [
+            "IN"
+        ],
+        "🇮🇹" => [
+            "IT"
+        ],
+        "🇰🇵" => [
+            "KP"
+        ],
+        "🇲🇾" => [
+            "MY"
+        ],
+        "🇳🇱" => [
+            "NL"
+        ],
+        "🇵🇭" => [
+            "PH"
+        ],
+        "🇵🇰" => [
+            "PK"
+        ],
+        "🇷🇴" => [
+            "RO"
+        ],
+        "🇷🇺" => [
+            "RU"
+        ],
+        "🇸🇪" => [
+            "SE"
+        ],
+        "🇸🇬" => [
+            "SG"
+        ],
+        "🇹🇭" => [
+            "TH"
+        ],
+        "🇹🇷" => [
+            "TR"
+        ],
+        "🇺🇸" => [
+            "US"
+        ],
+        "🇻🇳" => [
+            "VN"
+        ],
+        "🇿🇦" => [
+            "ZA"
+        ],
+        "🇰🇷" => [
+            "KR"
+        ],
+        "🇲🇴" => [
+            "MO"
+        ],
+        "🇯🇵" => [
+            "JP"
+        ],
+        "🇹🇼" => [
+            "TW"
+        ],
+        "🇭🇰" => [
+            "HK"
+        ],
+        "🇨🇳" => [
+            "CN"
+        ],
+        "☠️" => [
+            "A-BANDON"
+        ]
+    ];
+
+    /** 按节点名前缀或多段名称中的第三段匹配地区标记。 */
+    public static function addEmoji($name)
+    {
+        foreach (self::$emoji as $key => $value) {
+            foreach ($value as $item) {
+                if (substr_count($name, '-') <= 2 && preg_match("/^$item/i", $name)) {
+                    $serverName = "{$key} {$name}";
+                }
+                if ( substr_count($name, '-') > 2) {
+                    $fName = explode('-',$name)[2];
+                    if (preg_match("/$item/i", $fName)) {
+                        $serverName = "{$key} {$name}";
+                    }
+                }
+            }
+        }
+        if (isset($serverName) && !empty($serverName)) {
+            return $serverName;
+        } else {
+            return $name;
+        }
+
     }
 }
