@@ -26,6 +26,48 @@ class TelegramService {
         ]);
     }
 
+    public function sendReplyMessage(int $chatId, int $messageId, string $text, string $parseMode = '')
+    {
+        if ($parseMode === 'markdown') {
+            $text = str_replace('_', '\_', $text);
+        }
+        $response = $this->request('sendMessage', [
+            'chat_id' => $chatId,
+            'reply_to_message_id' => $messageId,
+            'text' => $text,
+            'parse_mode' => $parseMode
+        ]);
+        if (!$response->ok) {
+            abort(500, '来自 TG 的错误：' . $response->description);
+        }
+        return $response;
+    }
+
+    public function editMessageText(int $chatId, int $messageId, string $text, string $parseMode = '')
+    {
+        if ($parseMode === 'markdown') {
+            $text = str_replace('_', '\_', $text);
+        }
+        $this->request('editMessageText', [
+            'chat_id' => $chatId,
+            'message_id' => $messageId,
+            'text' => $text,
+            'parse_mode' => $parseMode
+        ]);
+    }
+
+    public function selfDestructMessage(int $chatId, int $messageId, int $timer)
+    {
+        if ($timer !== 0) {
+            sleep($timer);
+
+            $this->request('deleteMessage', [
+                'chat_id' => $chatId,
+                'message_id' => $messageId
+            ]);
+        }
+    }
+
     public function approveChatJoinRequest(int $chatId, int $userId)
     {
         $this->request('approveChatJoinRequest', [
@@ -126,9 +168,9 @@ class TelegramService {
         if (!config('v2board.telegram_bot_enable', 0)) return;
         $users = User::where(function ($query) use ($isStaff) {
             $query->where('is_admin', 1);
-            if ($isStaff) {
-                $query->orWhere('is_staff', 1);
-            }
+            // if ($isStaff) {
+            //     $query->orWhere('is_staff', 1);
+            // }
         })
             ->where('telegram_id', '!=', NULL)
             ->get();

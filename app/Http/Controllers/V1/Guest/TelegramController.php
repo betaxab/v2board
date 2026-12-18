@@ -81,6 +81,7 @@ class TelegramController extends Controller
         $obj->command = $text[0];
         $obj->args = array_slice($text, 1);
         $obj->chat_id = $data['message']['chat']['id'];
+        $obj->from_id = $data['message']['from']['id'];
         $obj->message_id = $data['message']['message_id'];
         $obj->message_type = 'message';
         $obj->text = $data['message']['text'];
