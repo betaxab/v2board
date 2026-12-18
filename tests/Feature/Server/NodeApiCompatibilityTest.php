@@ -163,6 +163,123 @@ class NodeApiCompatibilityTest extends TestCase
             ->assertJsonFragment(['type' => 'shadowsocks', 'server' => 'node.example.test', 'server_port' => 443]);
     }
 
+    /** 混合客户端标识应选择真实客户端，显式 flag 则优先于 User-Agent。 */
+    public function testSubscriptionClientDetection(): void
+    {
+        DB::table('v2_server_v2node')->update(['name' => 'HK-01']);
+        $path = self::SUBSCRIPTION . '?token=subscriber&emoji=1';
+        $hiddify = ['User-Agent' => 'HiddifyNext/2.5.7 (windows) like ClashMeta v2ray sing-box'];
+        $body = $this->get($path, $hiddify)->assertOk()->assertHeader('Profile-Title')->getContent();
+        $this->assertStringContainsString('#🇭🇰 HK-01', rawurldecode(base64_decode($body, true)));
+
+        foreach ([
+            'meta' => $hiddify['User-Agent'],
+            'clashmeta' => $hiddify['User-Agent'],
+            'verge' => 'Clash-Verge/v2.4.0',
+            'clash-verge' => 'Clash-Verge/v2.4.0',
+            'flclash' => 'FlClash/v0.8.88',
+            'nyanpasu' => 'Clash-Nyanpasu/v1.9.9',
+            'stash' => 'Stash/3.1.0',
+        ] as $flag => $agent) {
+            $yaml = $this->get($path . '&flag=' . $flag, ['User-Agent' => $agent])->assertOk()->getContent();
+            $this->assertSame('🇭🇰 HK-01', Yaml::parse($yaml)['proxies'][0]['name']);
+        }
+        $flclash = ['User-Agent' => 'FlClash/v0.8.88 clash-verge Platform/windows'];
+        $yaml = $this->get($path, $flclash)->assertOk()->getContent();
+        $this->assertSame('node.example.test', Yaml::parse($yaml)['proxies'][0]['server']);
+
+        $this->get($path . '&flag=shadowsocks')->assertOk()->assertJsonPath('servers.0.remarks', '🇭🇰 HK-01');
+        $this->get($path . '&flag=sing-box%201.11.3', ['User-Agent' => 'sing-box/1.12.0'])
+            ->assertOk()->assertJsonMissing(['domain_resolver' => 'local']);
+        $this->get($path . '&flag=sing-box%201.12.0', ['User-Agent' => 'sing-box/1.11.3'])
+            ->assertOk()->assertJsonFragment(['domain_resolver' => 'local']);
+        $this->get($path . '&flag=sing-box', ['User-Agent' => 'SFI/1.12.1 (Build 1; sing-box 1.12.1)'])
+            ->assertOk()->assertJsonFragment(['domain_resolver' => 'local']);
+        $this->get($path . '&flag=sing-box', ['User-Agent' => 'SFI/1.12.1 (Build 1; sing-box 1.11.3)'])
+            ->assertOk()->assertJsonMissing(['domain_resolver' => 'local']);
+        $this->get($path, ['User-Agent' => 'SFI/1.12.1 (Build 1; sing-box 1.12.1)'])
+            ->assertOk()->assertJsonFragment(['tag' => '🇭🇰 HK-01', 'domain_resolver' => 'local']);
+    }
+
+    /** 旧版本仅返回升级提示，符合最低版本要求后下发真实节点。 */
+    public function testSubscriptionVersionCheck(): void
+    {
+        $path = self::SUBSCRIPTION . '?token=subscriber';
+        $old = $this->get($path, ['User-Agent' => 'Clash-Verge/v2.3.9'])->assertOk()->getContent();
+        $this->assertStringNotContainsString('node.example.test', $old);
+        $this->assertStringNotContainsString(self::CLIENT_UUID, $old);
+        $this->assertStringContainsString('Clash 版本太低已失效', $old);
+        $this->assertCount(9, Yaml::parse($old)['proxies']);
+        $this->get($path, ['User-Agent' => 'Clash-Verge/v2.4.0'])->assertOk()->assertSee('node.example.test');
+        $this->get($path . '&flag=loon')->assertOk()->assertSee('Loon 版本太低已失效')->assertDontSee('node.example.test');
+        $this->get($path, ['User-Agent' => 'Loon/852'])->assertOk()
+            ->assertDontSee('node.example.test')
+            ->assertSee(',1,auto,"00000000-0000-0000-0000-000000000000",transport=tcp,', false);
+        $this->get($path, ['User-Agent' => 'Loon/853'])->assertOk()->assertSee('node.example.test');
+    }
+
+    /** 同一请求头下，各订阅格式只应用自身的版本限制。 */
+    public function testClientVersionChecksAreIndependent(): void
+    {
+        $path = self::SUBSCRIPTION . '?token=subscriber&flag=';
+        $verge = ['User-Agent' => 'Clash-Verge/v2.3.9'];
+        $this->get($path . 'clash', $verge)->assertOk()->assertSee('node.example.test');
+        foreach (['clash-verge', 'clashmeta'] as $flag) {
+            $this->get($path . $flag, $verge)->assertOk()->assertDontSee('node.example.test')->assertSee('Clash 版本太低已失效');
+        }
+        $this->get($path . 'clash', ['User-Agent' => 'ClashX/1.118.0'])->assertOk()->assertSee('本客户端由于过时已终止支持');
+        $this->get($path . 'flclash', ['User-Agent' => 'FlClash/v0.6.9'])->assertOk()->assertSee('Clash 版本太低已失效');
+        $this->get($path . 'stash', ['User-Agent' => 'Stash/3.0.9'])->assertOk()->assertSee('Stash 版本太低已失效');
+        foreach (['clash-verge', 'nyanpasu', 'flclash', 'stash'] as $flag) {
+            $this->get($path . $flag, ['User-Agent' => 'generic'])->assertOk()
+                ->assertDontSee('node.example.test')->assertDontSee(self::CLIENT_UUID)->assertSee('版本太低已失效');
+        }
+    }
+
+    /** 旧版客户端只收到各自的提示，支持的版本可正常获得真实节点。 */
+    public function testClientSpecificUpgradeNotices(): void
+    {
+        $path = self::SUBSCRIPTION . '?token=subscriber';
+        foreach ([
+            ['Shadowrocket/2614', 'Shadowrocket/2615', 'Shadowrocket 版本太低已失效', true],
+            ['v2rayN/5.29', 'v2rayN/5.30', 'V2rayN 已过期失效', true],
+            ['v2rayN/5.29 (Windows)', 'v2rayN/5.30 (Windows)', 'V2rayN 已过期失效', true],
+            ['v2rayNG/1.7.19', 'v2rayNG/1.7.20', 'V2rayNG 已过期失效', true],
+            ['v2rayNG/1.7.19 Android', 'v2rayNG/1.10.0', 'V2rayNG 已过期失效', true],
+            ['v2rayNG/1.6.0', 'v2rayNG/1.20.1 Android', 'V2rayNG 已过期失效', true],
+            ['Quantumult%20X/1.5.9', 'Quantumult X/1.6.0', 'Quantumult X 版本太低已失效', false],
+            ['Surge iOS/3429', 'Surge iOS/3430', 'Surge 已过期失效', false],
+            ['Surge Mac/3121', 'Surge Mac/3122', 'Surge 已过期失效', false],
+            ['Surfboard Profile Fetcher', 'Surfboard', 'Surfboard太旧已终止支持', false],
+        ] as [$old, $current, $notice, $encoded]) {
+            $body = $this->get($path, ['User-Agent' => $old])->assertOk()->getContent();
+            $body = $encoded ? rawurldecode(base64_decode($body, true)) : $body;
+            $this->assertStringContainsString($notice, $body, $old);
+            $this->assertStringNotContainsString('node.example.test', $body, $old);
+            $this->assertStringNotContainsString(self::CLIENT_UUID, $body, $old);
+            $this->assertStringNotContainsString('$subscribe_info', $body, $old);
+
+            $body = $this->get($path, ['User-Agent' => $current])->assertOk()->getContent();
+            $this->assertStringContainsString('node.example.test', base64_decode($body, true) ?: $body, $current);
+        }
+    }
+
+    /** 只含逗号的跳跃端口也需要完整传递给订阅生成器。 */
+    public function testSubscriptionPreservesMultiplePorts(): void
+    {
+        DB::table('v2_server_v2node')->update(['protocol' => 'hysteria2', 'port' => '6000,8000']);
+        $path = self::SUBSCRIPTION . '?token=subscriber';
+        $yaml = $this->get($path . '&flag=clash')->assertOk()->getContent();
+        $node = Yaml::parse($yaml)['proxies'][0];
+        $this->assertSame(6000, $node['port']);
+        $this->assertSame('6000,8000', $node['ports']);
+        $this->get($path . '&flag=sing-box%201.12.1')->assertOk()
+            ->assertJsonFragment(['server_ports' => ['6000', '8000']]);
+        $this->get($path . '&flag=sing-box', ['User-Agent' => 'sing-box/1.10.7'])->assertOk()
+            ->assertJsonFragment(['type' => 'hysteria2', 'server_port' => 6000])
+            ->assertJsonMissing(['server_ports' => ['6000', '8000']]);
+    }
+
     /** 创建真实路由查询所需的最小数据表。 */
     private function createTables(): void
     {
