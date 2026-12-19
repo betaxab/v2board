@@ -24,6 +24,7 @@ use App\Protocols\Stash;
 use App\Protocols\Surfboard;
 use App\Protocols\Surge;
 use App\Protocols\v2RayTun;
+use App\Utils\Helper;
 use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
@@ -63,9 +64,9 @@ class SubscriptionProtocolsTest extends TestCase
             ['id' => 6, 'name' => 'TUIC', 'protocol' => 'tuic'] + $base,
             ['id' => 7, 'name' => 'US-Trojan', 'protocol' => 'trojan', 'server_name' => 'trojan.test'] + $base,
             ['id' => 8, 'name' => 'KCP', 'protocol' => 'vmess', 'network' => 'kcp', 'tls' => 0] + $base,
-            ['id' => 9, 'name' => 'HY1', 'type' => 'hysteria', 'version' => 1, 'up_mbps' => 50, 'down_mbps' => 100] + $base,
-            ['id' => 10, 'name' => 'HY1-Unversioned', 'type' => 'hysteria', 'up_mbps' => 50, 'down_mbps' => 100] + $base,
-            ['id' => 11, 'name' => 'HY1-V2node', 'protocol' => 'hysteria', 'version' => '1', 'up_mbps' => 50, 'down_mbps' => 100] + $base,
+            ['id' => 9, 'name' => 'HY1', 'type' => 'hysteria', 'version' => 1] + $base,
+            ['id' => 10, 'name' => 'HY1-Unversioned', 'type' => 'hysteria'] + $base,
+            ['id' => 11, 'name' => 'HY1-V2node', 'protocol' => 'hysteria', 'version' => '1'] + $base,
             ['id' => 12, 'name' => 'Native-HY2', 'protocol' => 'hysteria2',
                 'tls_settings' => ['server_name' => 'native.test']] + $base,
         ];
@@ -155,66 +156,169 @@ class SubscriptionProtocolsTest extends TestCase
         $this->assertNotContains('KCP', $groups[1]['proxies']);
     }
 
-    /** 新旧 sing-box 都保留 ShadowTLS 内部出站，并按版本输出 ECH 和 AnyTLS。 */
+    /** ShadowTLS 只用于内部转发，不能出现在选择器或测速组中。 */
     public function testSingboxKeepsInternalOutboundsOutOfSelectors(): void
     {
-        foreach ([
-            'sing-box 1.12.0' => true,
-            'sing-box/v1.13.0' => true,
-            'SFI/1.12.1 (Build 1; sing-box 1.11.3)' => false,
-            'sing-box 1.10.0' => false,
-            'sing-box' => false,
-        ] as $agent => $modern) {
+        foreach (['sing-box/v1.13.0', 'sing-box/1.14.10', 'sing-box'] as $agent) {
             request()->headers->set('User-Agent', $agent);
-            $response = (new Singbox(self::USER, $this->servers()))->handle();
-            $nodes = array_column($response->getData(true)['outbounds'], null, 'tag');
-            $this->assertSame('shadowtls-1', $nodes['香港']['detour']);
-            $this->assertSame('sni.test', $nodes['shadowtls-1']['tls']['server_name']);
-            $this->assertContains('香港', $nodes['节点选择']['outbounds']);
-            $this->assertNotContains('shadowtls-1', $nodes['自动选择']['outbounds']);
-            $this->assertSame('hy.test', $nodes['HY2']['tls']['server_name']);
-            $this->assertSame($modern, isset($nodes['Any']));
-            $this->assertSame($modern, isset($nodes['Tokyo']['tls']['ech']));
-            $this->assertSame($modern, isset($nodes['shadowtls-1']['domain_resolver']));
-            $this->assertSame($modern, isset($nodes['HY2']['domain_resolver']));
-            $this->assertSame($modern, in_array('Any', $nodes['节点选择']['outbounds'], true));
-        }
-    }
-
-    /** 按 sing-box 内核版本分别验证两代 Hysteria 的跳跃端口和单端口。 */
-    public function testSingboxHysteriaPortHoppingByVersion(): void
-    {
-        $hy2 = $this->servers()[2];
-        $servers = [
-            ['name' => 'HY1', 'version' => 1, 'up_mbps' => 50, 'down_mbps' => 100] + $hy2,
-            $hy2,
-            ['name' => 'Single', 'port' => 443] + $hy2,
-        ];
-        foreach ([
-            'sing-box' => [],
-            'sing-box/1.10.7' => [],
-            'sing-box 1.11.0' => ['HY2'],
-            'sing-box/v1.12.0' => ['HY1', 'HY2'],
-        ] as $agent => $hopping) {
-            request()->headers->set('User-Agent', $agent);
+            $servers = $this->servers();
+            unset($servers[1]['tlsSettings']['pinned_peer_cert_sha256']);
             $response = (new Singbox(self::USER, $servers))->handle();
             $nodes = array_column($response->getData(true)['outbounds'], null, 'tag');
-            foreach (['HY1', 'HY2', 'Single'] as $name) {
-                $node = $nodes[$name];
-                if (in_array($name, $hopping, true)) {
-                    $this->assertSame(['6000:6999', '8000'], $node['server_ports']);
-                    $this->assertSame('30s', $node['hop_interval']);
-                    $this->assertArrayNotHasKey('server_port', $node);
-                } else {
-                    $this->assertSame($name === 'Single' ? 443 : 6000, $node['server_port']);
-                    $this->assertArrayNotHasKey('server_ports', $node);
-                    $this->assertArrayNotHasKey('hop_interval', $node);
-                }
-            }
+            $selector = $nodes['Proxy']['outbounds'];
+            $auto = $nodes['AUTO']['outbounds'];
+            $this->assertSame('shadowtls-1', $nodes['香港']['detour']);
+            $this->assertSame('sni.test', $nodes['shadowtls-1']['tls']['server_name']);
+            $this->assertContains('香港', $selector);
+            $this->assertNotContains('shadowtls-1', $selector);
+            $this->assertNotContains('shadowtls-1', $auto);
+            $this->assertNotContains('shadowtls-1', $nodes['AUTO-ECO']['outbounds']);
+            $this->assertStringNotContainsString('HY1', $response->getContent());
+            $this->assertSame('hysteria2', $nodes['Native-HY2']['type']);
+            $this->assertSame('hy.test', $nodes['HY2']['tls']['server_name']);
+            $this->assertArrayHasKey('Any', $nodes);
+            $this->assertContains('Any', $selector);
+            $this->assertSame('cloudflare-ech.com', $nodes['Tokyo']['tls']['ech']['query_server_name']);
+            $this->assertSame('local', $nodes['shadowtls-1']['domain_resolver']);
+            $this->assertSame('local', $nodes['HY2']['domain_resolver']);
         }
     }
 
-    /** 两代 sing-box 都应在填充策略组前过滤不支持的传输和 VLESS 加密。 */
+    public function testSingboxEncodesCustomEchOnce(): void
+    {
+        $raw = Helper::generateEchKeyPair('example.test')['ech_config'];
+        $bytes = base64_decode($raw, true);
+        $list = base64_encode(pack('n', strlen($bytes)) . $bytes);
+        $pem = ['-----BEGIN ECH CONFIGS-----', ...str_split($list, 64), '-----END ECH CONFIGS-----'];
+        request()->headers->set('User-Agent', 'sing-box/1.13.0');
+        $invalid = ['name' => 'Invalid', 'tls_settings' => ['ech' => 'custom', 'ech_config' => 'invalid']] + $this->servers()[6];
+        foreach ([$raw, [$raw], $list, $pem, implode("\n", $pem)] as $config) {
+            $server = $this->servers()[6];
+            $server['tls_settings'] = ['ech' => 'custom', 'ech_config' => $config];
+            $response = (new Singbox(self::USER, [$invalid, $server]))->handle();
+            $nodes = array_column($response->getData(true)['outbounds'], null, 'tag');
+            $this->assertArrayNotHasKey('Invalid', $nodes);
+            $this->assertSame($pem, $nodes['US-Trojan']['tls']['ech']['config']);
+        }
+    }
+
+    public function testSingboxResolvesTagCollisionsAndUsesActualRate(): void
+    {
+        request()->headers->set('User-Agent', 'sing-box/1.14.10');
+        $base = $this->servers()[6];
+        $shadow = $this->servers()[0];
+        $servers = [
+            ['name' => 'Proxy', 'rate' => '3'] + $base,
+            ['name' => 'Proxy', 'rate' => '0.5'] + $base,
+            ['name' => 'HK (1X)'] + $base,
+            ['name' => 'JP (2X)', 'rate' => '1'] + $base,
+            $shadow,
+            ['name' => 'DIRECT'] + $shadow,
+            ['name' => 'shadowtls-1'] + $base,
+        ];
+        $outbounds = (new Singbox(self::USER, $servers))->handle()->getData(true)['outbounds'];
+        $nodes = array_column($outbounds, null, 'tag');
+        $this->assertCount(count($outbounds), $nodes);
+        $this->assertSame('shadowtls-1', $nodes['香港']['detour']);
+        $this->assertSame('shadowtls-1 (2)', $nodes['DIRECT (2)']['detour']);
+        $this->assertSame(['Proxy (2)', 'Proxy (3)', 'HK (1X)', 'JP (2X)', '香港', 'DIRECT (2)', 'shadowtls-1 (3)'],
+            $nodes['AUTO']['outbounds']);
+        $this->assertSame(array_slice($nodes['AUTO']['outbounds'], 1), $nodes['AUTO-ECO']['outbounds']);
+        $this->assertNotContains('shadowtls-1 (2)', $nodes['Proxy']['outbounds']);
+        $this->assertArrayNotHasKey('rate', $nodes['Proxy (2)']);
+    }
+
+    public function testSingboxHttpTransportsAndAnyTlsCompatibility(): void
+    {
+        request()->headers->set('User-Agent', 'sing-box/1.14.10');
+        $base = ['type' => 'v2node', 'host' => 'example.test', 'port' => 443, 'tls' => 1];
+        $settings = ['headers' => ['Host' => ['', 'a.test', 'b.test']], 'path' => ['/socket']];
+        $networks = [
+            'http' => $settings,
+            'httpupgrade' => $settings,
+            'tcp' => ['header' => ['type' => 'http', 'request' => $settings]],
+            'ws' => $settings,
+            'grpc' => ['serviceName' => 'service'],
+        ];
+        $servers = [$this->servers()[3]];
+        foreach (['vmess', 'vless', 'trojan', 'anytls'] as $protocol) {
+            foreach ($networks as $network => $options) {
+                $servers[] = ['name' => "$protocol-$network", 'protocol' => $protocol,
+                    'network' => $network, 'network_settings' => $options] + $base;
+            }
+        }
+        $config = (new Singbox(self::USER, $servers))->handle()->getData(true);
+        $nodes = array_column($config['outbounds'], null, 'tag');
+        $this->assertArrayNotHasKey('transport', $nodes['Any']);
+        foreach (array_keys($networks) as $network) {
+            $this->assertArrayNotHasKey("anytls-$network", $nodes);
+            $this->assertNotContains("anytls-$network", $nodes['AUTO']['outbounds']);
+        }
+        foreach (['vmess', 'vless', 'trojan'] as $protocol) {
+            $http = ['type' => 'http', 'host' => ['a.test', 'b.test'], 'path' => '/socket'];
+            $this->assertSame($http, $nodes["$protocol-http"]['transport']);
+            $this->assertSame($http, $nodes["$protocol-tcp"]['transport']);
+            $this->assertSame(['type' => 'httpupgrade', 'host' => 'a.test', 'path' => '/socket'],
+                $nodes["$protocol-httpupgrade"]['transport']);
+            $this->assertSame(['a.test', 'b.test'], $nodes["$protocol-ws"]['transport']['headers']['Host']);
+            $this->assertSame('service', $nodes["$protocol-grpc"]['transport']['service_name']);
+        }
+    }
+
+    public function testSingboxUsesDohAndDefaultsToAutomaticSelection(): void
+    {
+        request()->headers->set('User-Agent', 'sing-box/1.14.10');
+        $base = ['type' => 'shadowsocks', 'host' => 'node.test', 'port' => 443, 'cipher' => 'aes-128-gcm'];
+        $servers = [['name' => 'Tokyo (2X)'] + $base, ['name' => 'HK'] + $base];
+        $config = (new Singbox(self::USER, $servers))->handle()->getData(true);
+
+        $dns = array_column($config['dns']['servers'], null, 'tag');
+        $this->assertSame('https', $dns['remote']['type']);
+        $this->assertSame('1.1.1.1', $dns['remote']['server']);
+        $this->assertSame('Proxy', $dns['remote']['detour']);
+        $this->assertSame('https', $dns['local']['type']);
+        $this->assertSame('223.5.5.5', $dns['local']['server']);
+        $this->assertArrayNotHasKey('detour', $dns['local']);
+        $this->assertSame([], array_column($config['dns']['rules'], 'outbound'));
+        $this->assertSame('local', $config['route']['default_domain_resolver']);
+        $this->assertSame('Proxy', $config['route']['final']);
+        $this->assertArrayNotHasKey('route_exclude_address_set', $config['inbounds'][0]);
+
+        $nodes = array_column($config['outbounds'], null, 'tag');
+        $this->assertSame('AUTO', $nodes['Proxy']['default']);
+        $this->assertContains('AUTO-ECO', $nodes['Proxy']['outbounds']);
+        $this->assertSame(['Tokyo (2X)', 'HK'], $nodes['AUTO']['outbounds']);
+        $this->assertSame(['HK'], $nodes['AUTO-ECO']['outbounds']);
+    }
+
+    public function testSingboxRemovesEmptyEconomyGroupAndSelectorReference(): void
+    {
+        request()->headers->set('User-Agent', 'sing-box/1.13.0');
+        $servers = [['name' => 'Tokyo (2X)'] + $this->servers()[6]];
+        $config = (new Singbox(self::USER, $servers))->handle()->getData(true);
+        $this->assertTrue(array_is_list($config['outbounds']));
+        $nodes = array_column($config['outbounds'], null, 'tag');
+        $this->assertArrayNotHasKey('AUTO-ECO', $nodes);
+        $this->assertNotContains('AUTO-ECO', $nodes['Proxy']['outbounds']);
+        $this->assertSame('AUTO', $nodes['Proxy']['default']);
+        $this->assertSame(['Tokyo (2X)'], $nodes['AUTO']['outbounds']);
+    }
+
+    public function testSingboxHysteriaPortHoppingAndSinglePort(): void
+    {
+        request()->headers->set('User-Agent', 'sing-box/1.13.0');
+        $hy2 = $this->servers()[2];
+        $servers = [$hy2, ['name' => 'Single', 'port' => 443, 'version' => 2] + $hy2];
+        $response = (new Singbox(self::USER, $servers))->handle();
+        $nodes = array_column($response->getData(true)['outbounds'], null, 'tag');
+        $this->assertSame(['6000:6999', '8000:8000'], $nodes['HY2']['server_ports']);
+        $this->assertSame('30s', $nodes['HY2']['hop_interval']);
+        $this->assertArrayNotHasKey('server_port', $nodes['HY2']);
+        $this->assertSame(443, $nodes['Single']['server_port']);
+        $this->assertArrayNotHasKey('server_ports', $nodes['Single']);
+        $this->assertArrayNotHasKey('hop_interval', $nodes['Single']);
+    }
+
     public function testSingboxFiltersUnsupportedNodesBeforeBuildingGroups(): void
     {
         $base = ['type' => 'v2node', 'host' => 'example.test', 'port' => 443, 'tls' => 0];
@@ -229,18 +333,18 @@ class SubscriptionProtocolsTest extends TestCase
             ['name' => 'Plain', 'protocol' => 'vless', 'encryption' => 'none', 'network' => 'tcp'] + $base,
             ['name' => 'Upgrade', 'protocol' => 'vmess', 'network' => 'httpupgrade'] + $base,
         ];
-        foreach (['sing-box 1.11.3', 'sing-box 1.12.0'] as $agent) {
-            request()->headers->set('User-Agent', $agent);
-            $response = (new Singbox(self::USER, $servers))->handle();
-            $nodes = array_column($response->getData(true)['outbounds'], null, 'tag');
-            $this->assertSame('httpupgrade', $nodes['Upgrade']['transport']['type']);
-            foreach (['KCP', 'mKCP', 'VMess XHTTP', 'VLESS XHTTP', 'SplitHTTP', 'Encrypted'] as $name) {
-                $this->assertArrayNotHasKey($name, $nodes);
-                $this->assertNotContains($name, $nodes['节点选择']['outbounds']);
-                $this->assertNotContains($name, $nodes['自动选择']['outbounds']);
-            }
-            $this->assertContains('Plain', $nodes['自动选择']['outbounds']);
+        request()->headers->set('User-Agent', 'sing-box/1.13.0');
+        $response = (new Singbox(self::USER, $servers))->handle();
+        $nodes = array_column($response->getData(true)['outbounds'], null, 'tag');
+        $selector = $nodes['Proxy']['outbounds'];
+        $auto = $nodes['AUTO']['outbounds'];
+        $this->assertSame('httpupgrade', $nodes['Upgrade']['transport']['type']);
+        foreach (['KCP', 'mKCP', 'VMess XHTTP', 'VLESS XHTTP', 'SplitHTTP', 'Encrypted'] as $name) {
+            $this->assertArrayNotHasKey($name, $nodes);
+            $this->assertNotContains($name, $selector);
+            $this->assertNotContains($name, $auto);
         }
+        $this->assertContains('Plain', $auto);
     }
 
     /** Loon 的 VMess 节点必须依次输出端口、加密方式和带引号的 UUID。 */

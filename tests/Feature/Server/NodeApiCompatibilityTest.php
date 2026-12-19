@@ -158,9 +158,19 @@ class NodeApiCompatibilityTest extends TestCase
         $clash = $this->get($path . '&flag=clash')->assertOk();
         $this->assertSame('node.example.test', Yaml::parse($clash->getContent())['proxies'][0]['server']);
 
-        $this->get($path . '&flag=sing-box%201.12.0')->assertOk()
+        $this->get($path . '&flag=sing-box%201.13.0')->assertOk()
             ->assertHeader('Content-Type', 'application/json')
             ->assertJsonFragment(['type' => 'shadowsocks', 'server' => 'node.example.test', 'server_port' => 443]);
+    }
+
+    public function testSingboxDoesNotReplaceSubscriptionWithDirectOnlyConfig(): void
+    {
+        foreach ([['network' => 'xhttp'], ['protocol' => 'hysteria', 'network' => 'tcp']] as $node) {
+            DB::table('v2_server_v2node')->update($node);
+            $this->getJson(self::SUBSCRIPTION . '?token=subscriber&flag=sing-box%201.14.10')
+                ->assertStatus(503)
+                ->assertJsonPath('message', 'No compatible sing-box nodes available');
+        }
     }
 
     /** 混合客户端标识应选择真实客户端，显式 flag 则优先于 User-Agent。 */
@@ -190,16 +200,26 @@ class NodeApiCompatibilityTest extends TestCase
         $this->assertSame('node.example.test', Yaml::parse($yaml)['proxies'][0]['server']);
 
         $this->get($path . '&flag=shadowsocks')->assertOk()->assertJsonPath('servers.0.remarks', '🇭🇰 HK-01');
-        $this->get($path . '&flag=sing-box%201.11.3', ['User-Agent' => 'sing-box/1.12.0'])
-            ->assertOk()->assertJsonMissing(['domain_resolver' => 'local']);
-        $this->get($path . '&flag=sing-box%201.12.0', ['User-Agent' => 'sing-box/1.11.3'])
-            ->assertOk()->assertJsonFragment(['domain_resolver' => 'local']);
-        $this->get($path . '&flag=sing-box', ['User-Agent' => 'SFI/1.12.1 (Build 1; sing-box 1.12.1)'])
-            ->assertOk()->assertJsonFragment(['domain_resolver' => 'local']);
-        $this->get($path . '&flag=sing-box', ['User-Agent' => 'SFI/1.12.1 (Build 1; sing-box 1.11.3)'])
-            ->assertOk()->assertJsonMissing(['domain_resolver' => 'local']);
-        $this->get($path, ['User-Agent' => 'SFI/1.12.1 (Build 1; sing-box 1.12.1)'])
+        $this->get($path, ['User-Agent' => 'SFI/1.12.1 (Build 1; sing-box 1.13.0)'])
             ->assertOk()->assertJsonFragment(['tag' => '🇭🇰 HK-01', 'domain_resolver' => 'local']);
+    }
+
+    public function testSingboxRequiresCoreVersion113OrLater(): void
+    {
+        $path = self::SUBSCRIPTION . '?token=subscriber';
+        foreach ([
+            ['sing-box 1.12.99', 'sing-box/1.14.10'],
+            ['singbox/v1.11.3', 'generic-client'],
+            ['sing', 'SFI/1.14.0 (Build 1; sing-box 1.12.0)'],
+            [null, 'sing-box/1.10.7'],
+        ] as [$flag, $agent]) {
+            $url = $flag === null ? $path : $path . '&flag=' . rawurlencode($flag);
+            $this->get($url, ['User-Agent' => $agent])->assertStatus(400)
+                ->assertExactJson(['message' => 'Please upgrade sing-box to version 1.13 or later.']);
+        }
+
+        $this->get($path . '&flag=sing-box%201.13', ['User-Agent' => 'sing-box/1.12.0'])
+            ->assertOk()->assertJsonFragment(['domain_resolver' => 'local']);
     }
 
     /** 首段已识别的客户端不应被后续兼容声明覆盖。 */
@@ -222,10 +242,13 @@ class NodeApiCompatibilityTest extends TestCase
     public function testSingboxAliasesAndLegacyFallback(): void
     {
         $path = self::SUBSCRIPTION . '?token=subscriber';
-        foreach (['sing', 'singbox'] as $alias) {
-            $this->get($path . '&flag=' . $alias, ['User-Agent' => 'HiddifyNext/2.5.7'])
+        foreach (['sing', 'singbox', 'singbox 1.14.10', 'SingBox/1.13.0', 'sing/v1.13.0'] as $alias) {
+            $this->get($path . '&flag=' . rawurlencode($alias), ['User-Agent' => 'HiddifyNext/2.5.7'])
                 ->assertOk()->assertJsonFragment(['type' => 'shadowsocks', 'server' => 'node.example.test']);
         }
+
+        $this->get($path, ['User-Agent' => 'SingBox/1.13.0'])
+            ->assertOk()->assertJsonFragment(['domain_resolver' => 'local']);
 
         $legacy = $this->get($path . '&flag=legacy')->assertOk()->getContent();
         $this->assertStringContainsString('不受支持的客户端', rawurldecode(base64_decode($legacy, true)));
@@ -297,6 +320,46 @@ class NodeApiCompatibilityTest extends TestCase
         }
     }
 
+    public function testSingboxVerifiesRemoteCertificatesAndRejectsUnusablePins(): void
+    {
+        Schema::table('v2_server_v2node', fn (Blueprint $table) => $table->text('tls_settings')->nullable());
+        $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+        $csr = openssl_csr_new(['commonName' => 'node.example.test'], $key);
+        $cert = openssl_csr_sign($csr, null, $key, 1);
+        openssl_x509_export($cert, $pem);
+        $settings = [
+            'cert_mode' => 'remote',
+            'server_name' => 'node.example.test',
+            'tls_cert' => $pem . 'PRIVATE MATERIAL',
+            'tls_key' => 'PRIVATE MATERIAL',
+            'allow_insecure' => 1,
+            'pinned_peer_cert_sha256' => openssl_x509_fingerprint($cert, 'sha256'),
+        ];
+        $table = DB::table('v2_server_v2node');
+        $table->update(['protocol' => 'trojan', 'tls' => 1, 'tls_settings' => json_encode($settings)]);
+        $path = self::SUBSCRIPTION . '?token=subscriber&flag=sing-box%20';
+        $publicKey = openssl_pkey_get_details($key)['key'];
+        $der = base64_decode(implode('', array_slice(explode("\n", trim($publicKey)), 1, -1)), true);
+        $pin = base64_encode(hash('sha256', $der, true));
+        foreach (['1.13.0', '1.14.10'] as $version) {
+            $response = $this->getJson($path . $version)->assertOk();
+            $this->assertStringNotContainsString('PRIVATE MATERIAL', $response->getContent());
+            $nodes = array_column($response->json('outbounds'), null, 'tag');
+            $tls = $nodes['Test Node']['tls'];
+            $this->assertFalse($tls['insecure']);
+            $this->assertSame([$pin], $tls['certificate_public_key_sha256']);
+            $this->assertArrayNotHasKey('certificate', $tls);
+        }
+
+        foreach (['tls_cert' => '', 'pinned_peer_cert_sha256' => str_repeat('ab', 32)] as $field => $value) {
+            $table->update(['tls_settings' => json_encode([$field => $value] + $settings)]);
+            $this->getJson($path . '1.14.10')->assertStatus(503);
+        }
+
+        $table->update(['tls_settings' => json_encode(['cert_mode' => 'remote'])]);
+        $this->getJson($path . '1.14.10')->assertOk()->assertJsonFragment(['insecure' => false]);
+    }
+
     /** 只含逗号的跳跃端口也需要完整传递给订阅生成器。 */
     public function testSubscriptionPreservesMultiplePorts(): void
     {
@@ -306,11 +369,8 @@ class NodeApiCompatibilityTest extends TestCase
         $node = Yaml::parse($yaml)['proxies'][0];
         $this->assertSame(6000, $node['port']);
         $this->assertSame('6000,8000', $node['ports']);
-        $this->get($path . '&flag=sing-box%201.12.1')->assertOk()
-            ->assertJsonFragment(['server_ports' => ['6000', '8000']]);
-        $this->get($path . '&flag=sing-box', ['User-Agent' => 'sing-box/1.10.7'])->assertOk()
-            ->assertJsonFragment(['type' => 'hysteria2', 'server_port' => 6000])
-            ->assertJsonMissing(['server_ports' => ['6000', '8000']]);
+        $this->get($path . '&flag=sing-box%201.13.0')->assertOk()
+            ->assertJsonFragment(['server_ports' => ['6000:6000', '8000:8000']]);
     }
 
     /** 创建真实路由查询所需的最小数据表。 */
