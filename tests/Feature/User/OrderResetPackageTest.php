@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Redis;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class OrderResetPackageTest extends TestCase
@@ -77,6 +78,105 @@ class OrderResetPackageTest extends TestCase
         $this->assertSame($plan->id, (int)$order->plan_id);
         $this->assertSame('month_price', $order->period);
         $this->assertSame(2, (int)$order->type);
+    }
+
+    #[TestWith([3])]
+    #[TestWith([4])]
+    public function testTrialPlanRejectsRepeatPurchasesAndTrafficResets(int $status): void
+    {
+        $plan = $this->createOldUserPlan();
+        $plan->update(['name' => 'Weekend TrIaL']);
+        $user = $this->createNewUserWithPlan($plan);
+        $payload = ['user' => ['id' => $user->id], 'plan_id' => $plan->id];
+
+        $this->postJson('/api/v1/user/order/save', $payload + ['period' => 'month_price'])->assertOk();
+        Order::firstOrFail()->update(['status' => $status]);
+
+        foreach (['month_price', 'reset_price'] as $period) {
+            $this->postJson('/api/v1/user/order/save', $payload + ['period' => $period])
+                ->assertStatus(500)
+                ->assertJsonPath('message', __('Trial plans cannot be renewed or reset. Please choose another plan.'));
+        }
+        $this->assertSame(1, Order::count());
+    }
+
+    public function testAssignedTrialCannotResetOrStartANewCycle(): void
+    {
+        config(['v2board.allow_new_period' => 1, 'cache.default' => 'array']);
+        $plan = $this->createOldUserPlan();
+        $plan->update(['name' => 'Trial', 'reset_traffic_method' => 4]);
+        $user = $this->createNewUserWithPlan($plan);
+        $expiresAt = strtotime('+2 years');
+        $user->update(['expired_at' => $expiresAt, 'u' => 40, 'd' => 60]);
+        $payload = ['user' => ['id' => $user->id]];
+
+        $this->getJson('/api/v1/user/getSubscribe?' . http_build_query($payload))
+            ->assertOk()
+            ->assertJsonPath('data.plan.renew', 0)
+            ->assertJsonPath('data.plan.reset_price', null)
+            ->assertJsonPath('data.reset_day', null)
+            ->assertJsonPath('data.allow_new_period', 0);
+        $this->postJson('/api/v1/user/order/save', $payload + ['plan_id' => $plan->id, 'period' => 'reset_price'])
+            ->assertStatus(500);
+        $this->postJson('/api/v1/user/newPeriod', $payload)->assertStatus(500);
+
+        Redis::shouldReceive('setex')->once()->andReturn(true);
+        Redis::shouldReceive('del')->once()->andReturn(1);
+        $this->artisan('reset:traffic')->assertExitCode(0);
+        $this->assertSame(0, Order::count());
+        $this->assertSame($expiresAt, (int)$user->fresh()->expired_at);
+        $this->assertSame(40, (int)$user->fresh()->u);
+        $this->assertSame(60, (int)$user->fresh()->d);
+    }
+
+    public function testTrialCannotAutoRenewButCanSwitchToARegularPlan(): void
+    {
+        config(['v2board.plan_change_enable' => 1, 'v2board.surplus_enable' => 0]);
+        $trial = $this->createOldUserPlan();
+        $trial->update(['name' => 'Trial']);
+        $regular = $this->createOldUserPlan();
+        $regular->update(['limit_user_types' => null]);
+        $user = $this->createNewUserWithPlan($trial);
+        $payload = ['user' => ['id' => $user->id], 'period' => 'month_price'];
+        $this->postJson('/api/v1/user/order/save', $payload + ['plan_id' => $trial->id])->assertOk();
+        Order::firstOrFail()->update(['status' => 3]);
+        $user->update(['auto_renewal' => 1, 'balance' => 2000]);
+        $this->artisan('check:renewal')->assertExitCode(0);
+        $this->assertSame(1, Order::count());
+        $this->assertSame(2000, $user->fresh()->balance);
+        $this->assertSame($user->expired_at, $user->fresh()->expired_at);
+
+        $user->update(['balance' => 0]);
+        $this->postJson('/api/v1/user/order/save', $payload + ['plan_id' => $regular->id])->assertOk();
+        $this->assertDatabaseHas('v2_order', ['plan_id' => $regular->id, 'type' => 3]);
+    }
+
+    public function testTrafficResetAndCancelledOrderDoNotConsumeTrialPurchase(): void
+    {
+        $plan = $this->createOldUserPlan();
+        $plan->update(['name' => 'TRIAL']);
+        $user = $this->createNewUserWithPlan($plan);
+        $payload = ['user' => ['id' => $user->id], 'plan_id' => $plan->id, 'period' => 'month_price'];
+        OrderService::recordTrafficReset($user, OrderService::TYPE_AUTO_RESET);
+
+        $this->postJson('/api/v1/user/order/save', $payload)->assertOk();
+        Order::where('status', 0)->update(['status' => 2]);
+        $this->postJson('/api/v1/user/order/save', $payload)->assertOk();
+    }
+
+    public function testTrialLimitAppliesToEachPlanSeparately(): void
+    {
+        $first = $this->createOldUserPlan();
+        $first->update(['name' => 'Trial A']);
+        $second = $this->createOldUserPlan();
+        $second->update(['name' => 'Trial B', 'limit_user_types' => null]);
+        $user = $this->createNewUserWithPlan($first);
+        $payload = ['user' => ['id' => $user->id], 'period' => 'month_price'];
+
+        $this->postJson('/api/v1/user/order/save', $payload + ['plan_id' => $first->id])->assertOk();
+        Order::firstOrFail()->update(['status' => 3]);
+        $user->update(['expired_at' => time() - 1]);
+        $this->postJson('/api/v1/user/order/save', $payload + ['plan_id' => $second->id])->assertOk();
     }
 
     public function testNewUserCanFetchAssignedOldUserPlanForRenewal(): void
@@ -334,6 +434,8 @@ class OrderResetPackageTest extends TestCase
             $table->string('email')->unique();
             $table->string('password');
             $table->integer('balance')->default(0);
+            $table->boolean('auto_renewal')->default(false);
+            $table->integer('device_limit')->nullable();
             $table->unsignedInteger('discount')->nullable();
             $table->unsignedBigInteger('u')->default(0);
             $table->unsignedBigInteger('d')->default(0);
@@ -360,6 +462,7 @@ class OrderResetPackageTest extends TestCase
             $table->string('period');
             $table->string('trade_no')->unique();
             $table->integer('total_amount');
+            $table->integer('balance_amount')->nullable();
             $table->integer('status')->default(0);
             $table->integer('commission_status')->default(0);
             $table->unsignedBigInteger('created_at');
