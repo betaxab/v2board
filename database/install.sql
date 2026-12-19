@@ -505,6 +505,8 @@ DROP TABLE IF EXISTS `v2_stat_user`;
 CREATE TABLE `v2_stat_user` (
                                 `id` int(11) NOT NULL AUTO_INCREMENT,
                                 `user_id` int(11) NOT NULL,
+                                `server_id` int(11) NOT NULL,
+                                `server_type` char(11) NOT NULL,
                                 `server_rate` decimal(10,2) NOT NULL,
                                 `u` bigint(20) NOT NULL,
                                 `d` bigint(20) NOT NULL,
@@ -514,6 +516,7 @@ CREATE TABLE `v2_stat_user` (
                                 `updated_at` int(11) NOT NULL,
                                 PRIMARY KEY (`id`),
                                 UNIQUE KEY `server_rate_user_id_record_at` (`server_rate`,`user_id`,`record_at`),
+                                KEY `server_id` (`server_id`),
                                 KEY `user_id` (`user_id`),
                                 KEY `record_at` (`record_at`),
                                 KEY `server_rate` (`server_rate`)

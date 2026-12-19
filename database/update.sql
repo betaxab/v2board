@@ -481,9 +481,8 @@ ALTER TABLE `v2_payment`
     ADD `notify_domain` varchar(128) COLLATE 'utf8mb4_general_ci' NULL AFTER `config`;
 
 ALTER TABLE `v2_stat_user`
-    ADD INDEX `server_id` (`server_id`),
-ADD INDEX `user_id` (`user_id`),
-ADD INDEX `record_at` (`record_at`);
+    ADD INDEX `user_id` (`user_id`),
+    ADD INDEX `record_at` (`record_at`);
 
 ALTER TABLE `v2_stat_server`
     CHANGE `u` `u` bigint NOT NULL AFTER `server_type`,
@@ -496,42 +495,22 @@ ADD `handling_fee_percent` decimal(5,2) NULL AFTER `handling_fee_fixed`;
 ALTER TABLE `v2_order`
     ADD `handling_amount` int(11) NULL AFTER `total_amount`;
 
-DELIMITER $$
-
-DROP PROCEDURE IF EXISTS `path-2022-03-29` $$
-CREATE PROCEDURE `path-2022-03-29`()
-BEGIN
-
-    DECLARE IndexIsThere INTEGER;
-
-SELECT COUNT(1) INTO IndexIsThere
-FROM INFORMATION_SCHEMA.STATISTICS
-WHERE table_name   = 'v2_stat_user'
-  AND   index_name   = 'server_id';
-
-IF IndexIsThere != 0 THEN
-         TRUNCATE TABLE `v2_stat_user`;
-END IF;
-
-END $$
-
-DELIMITER ;
-CALL `path-2022-03-29`();
-DROP PROCEDURE IF EXISTS `path-2022-03-29`;
-
+-- 旧表只有在新唯一索引创建成功时才移除原唯一索引，保留历史流量。
+ALTER TABLE `v2_stat_user`
+    DROP INDEX `server_id_user_id_record_at`,
+    ADD UNIQUE `server_rate_user_id_record_at` (`server_rate`, `user_id`, `record_at`);
+-- 没有旧唯一索引的表直接补建倍率唯一索引。
 ALTER TABLE `v2_stat_user`
     ADD UNIQUE `server_rate_user_id_record_at` (`server_rate`, `user_id`, `record_at`);
 ALTER TABLE `v2_stat_user`
     ADD INDEX `server_rate` (`server_rate`);
-ALTER TABLE `v2_stat_user`
-DROP INDEX `server_id_user_id_record_at`;
-ALTER TABLE `v2_stat_user`
-DROP INDEX `server_id`;
 
 ALTER TABLE `v2_stat_user`
-DROP `server_id`;
+    ADD `server_id` int(11) NOT NULL AFTER `user_id`;
 ALTER TABLE `v2_stat_user`
-DROP `server_type`;
+    ADD `server_type` char(11) NOT NULL AFTER `server_id`;
+ALTER TABLE `v2_stat_user`
+    ADD INDEX `server_id` (`server_id`);
 
 ALTER TABLE `v2_notice`
     ADD `tags` varchar(255) COLLATE 'utf8_general_ci' NULL AFTER `img_url`;
