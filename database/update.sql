@@ -850,3 +850,8 @@ ADD `hide_on_mismatch` tinyint(1) NOT NULL DEFAULT '0' COMMENT '不匹配用户�
 
 ALTER TABLE `v2_user`
 CHANGE `last_login_ip` `last_login_ip` varchar(45) NULL DEFAULT NULL AFTER `is_staff`;
+
+ALTER TABLE `v2_plan`
+    ADD `daily_unit_price` int(11) NULL AFTER `capacity_limit`;
+ALTER TABLE `v2_plan`
+    ADD `transfer_unit_price` int(11) NULL AFTER `daily_unit_price`;
