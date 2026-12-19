@@ -12,17 +12,13 @@ class TelegramController extends Controller
     protected $commands = [];
     protected $telegramService;
 
-    public function __construct(Request $request)
+    public function webhook(Request $request): void
     {
         if ($request->input('access_token') !== md5(config('v2board.telegram_bot_token'))) {
             abort(401);
         }
 
         $this->telegramService = new TelegramService();
-    }
-
-    public function webhook(Request $request)
-    {
         $this->formatMessage($request->input());
         $this->formatChatJoinRequest($request->input());
         $this->handle();
@@ -76,7 +72,7 @@ class TelegramController extends Controller
     {
         if (!isset($data['message'])) return;
         if (!isset($data['message']['text'])) return;
-        $obj = new \StdClass();
+        $obj = new \stdClass();
         $text = explode(' ', $data['message']['text']);
         $obj->command = $text[0];
         $obj->args = array_slice($text, 1);
