@@ -8,6 +8,7 @@ use App\Jobs\TrafficFetchJob;
 use App\Models\Order;
 use App\Models\Plan;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 
 class UserService
 {
@@ -61,7 +62,7 @@ class UserService
         }
         if ($user->expired_at <= time() || $user->expired_at === NULL) return null;
         // if reset method is not reset
-        if ($user->plan->reset_traffic_method === 2) return null;
+        if (!$user->plan || PlanService::isTrial($user->plan) || $user->plan->reset_traffic_method === 2) return null;
         switch (true) {
             case ($user->plan->reset_traffic_method === NULL): {
                 $resetTrafficMethod = config('v2board.reset_traffic_method', 0);
@@ -109,7 +110,7 @@ class UserService
         $plan = Plan::find($user->plan_id);
         if ($user->expired_at <= time() || $user->expired_at === NULL) return null;
         // if reset method is not reset
-        if ($plan->reset_traffic_method === 2) return null;
+        if (!$plan || PlanService::isTrial($plan) || $plan->reset_traffic_method === 2) return null;
         switch (true) {
             case ($plan->reset_traffic_method === NULL) : {
                 $resetTrafficMethod = config('v2board.reset_traffic_method', 0);
@@ -166,19 +167,18 @@ class UserService
             return self::USER_TYPE_NEW;
         }
 
-        return $this->hasPurchasedSubscription($user) ? self::USER_TYPE_OLD : self::USER_TYPE_NEW;
+        return self::subscriptionOrders($user->id)->exists() ? self::USER_TYPE_OLD : self::USER_TYPE_NEW;
     }
 
     /**
-     * 判断用户是否存在已完成或已折抵的订阅购买记录。
+     * 查询用户已完成或已折抵的订阅购买记录。
      */
-    protected function hasPurchasedSubscription(User $user): bool
+    public static function subscriptionOrders(int $userId): Builder
     {
-        return Order::where('user_id', $user->id)
+        return Order::where('user_id', $userId)
             ->where('plan_id', '>', 0)
             ->whereNotIn('period', ['deposit', 'reset_price'])
-            ->whereIn('status', [3, 4])
-            ->exists();
+            ->whereIn('status', [3, 4]);
     }
 
     public function getAvailableUsers()

@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Plan;
 use App\Models\Order;
 use App\Services\OrderService;
+use App\Services\PlanService;
 use Illuminate\Console\Command;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -53,6 +54,7 @@ class ResetTraffic extends Command
             DB::raw("GROUP_CONCAT(`id`) as plan_ids"),
             DB::raw("reset_traffic_method as method")
         )
+            ->whereNotIn('id', PlanService::trialPlans()->select('id'))
             ->groupBy('reset_traffic_method')
             ->get()
             ->toArray();

@@ -14,6 +14,7 @@ use App\Models\Ticket;
 use App\Models\User;
 use App\Services\AuthService;
 use App\Services\OrderService;
+use App\Services\PlanService;
 use App\Services\UserService;
 use App\Utils\CacheKey;
 use App\Utils\Helper;
@@ -350,6 +351,11 @@ class UserController extends Controller
         $userService = new UserService();
         $user['reset_day'] = $userService->getResetDay($user);
         $user['allow_new_period'] = config('v2board.allow_new_period', 0);
+        if ($user->plan && PlanService::isTrial($user->plan)) {
+            $user->plan->renew = 0;
+            $user->plan->reset_price = null;
+            $user['allow_new_period'] = 0;
+        }
         return response([
             'data' => $user
         ]);

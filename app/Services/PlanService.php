@@ -4,15 +4,28 @@ namespace App\Services;
 
 use App\Models\Plan;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class PlanService
 {
+    private const TRIAL_KEYWORD = 'trial';
+
     public $plan;
 
     public function __construct(int $planId)
     {
         $this->plan = Plan::find($planId);
+    }
+
+    public static function isTrial(Plan $plan): bool
+    {
+        return stripos($plan->name, self::TRIAL_KEYWORD) !== false;
+    }
+
+    public static function trialPlans(): Builder
+    {
+        return Plan::whereLike('name', '%' . self::TRIAL_KEYWORD . '%');
     }
 
     public function haveCapacity(): bool

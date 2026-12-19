@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Coupon;
 use App\Models\Order;
-use Illuminate\Support\Facades\DB;
 
 class CouponService
 {
@@ -82,6 +81,33 @@ class CouponService
         return true;
     }
 
+    private function checkUserEligibility(): void
+    {
+        $name = strtoupper($this->coupon->name);
+        $newUserOnly = str_starts_with($name, 'NEWUSER_');
+        $oldUserOnly = str_starts_with($name, 'OLDUSER_');
+        if (!$newUserOnly && !$oldUserOnly) {
+            return;
+        }
+
+        if (!$this->userId) {
+            abort(500, __('Invalid coupon'));
+        }
+
+        $orders = UserService::subscriptionOrders($this->userId)
+            ->whereNotIn('plan_id', PlanService::trialPlans()->select('id'));
+        if ($newUserOnly && $orders->exists()) {
+            abort(500, __('This coupon is only valid for first-time subscribers'));
+        }
+        if ($oldUserOnly) {
+            // 自动续费和部分历史订单没有付款时间，按订单创建时间计算。
+            $orders->whereRaw('COALESCE(NULLIF(paid_at, 0), created_at) < ?', [now()->subDays(30)->timestamp]);
+            if (!$orders->exists()) {
+                abort(500, __('This coupon is only valid for returning subscribers.'));
+            }
+        }
+    }
+
     public function check()
     {
         if (!$this->coupon || !$this->coupon->show) {
@@ -106,6 +132,7 @@ class CouponService
                 abort(500, __('The coupon code cannot be used for this period'));
             }
         }
+        $this->checkUserEligibility();
         if ($this->coupon->limit_use_with_user !== NULL && $this->userId) {
             if (!$this->checkLimitUseWithUser()) {
                 abort(500, __('The coupon can only be used :limit_use_with_user per person', [

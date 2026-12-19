@@ -96,7 +96,7 @@ class OrderController extends Controller
             $order->period = 'deposit';
             $order->trade_no = Helper::generateOrderNo();
             $order->total_amount = $amount;
-            
+
             $orderService->setOrderType($user);
             $orderService->setInvite($user);
 
@@ -104,9 +104,9 @@ class OrderController extends Controller
                 DB::rollback();
                 abort(500, __('Failed to create order'));
             }
-    
+
             DB::commit();
-    
+
             return response([
                 'data' => $order->trade_no
             ]);
@@ -118,6 +118,14 @@ class OrderController extends Controller
 
         if (!$plan) {
             abort(500, __('Subscription plan does not exist'));
+        }
+
+        // Limit each trial plan to one purchase per user and disallow traffic resets.
+        if (PlanService::isTrial($plan) && (
+            $request->input('period') === 'reset_price'
+            || UserService::subscriptionOrders($user->id)->where('plan_id', $plan->id)->exists()
+        )) {
+            abort(500, __('Trial plans cannot be renewed or reset. Please choose another plan.'));
         }
 
         // Restricting the types of users who can purchase

@@ -53,6 +53,14 @@ class CheckRenewal extends Command
         foreach ($users as $user) {
             if ($user->auto_renewal && $user->plan_id !== NULL && $user->expired_at !== NULL && $user->expired_at > time() && $user->expired_at - time() < 86400 * 2) {
                 try {
+                    $planService = new PlanService($user->plan_id);
+                    $plan = $planService->plan;
+                    if (!$plan) {
+                        throw new Exception("No such plan");
+                    }
+                    if (PlanService::isTrial($plan)) {
+                        continue;
+                    }
                     $latestOrder = Order::where('user_id', $user->id)
                         ->where('period', '!=', 'reset_price')
                         ->where('period', '!=', 'onetime_price')
@@ -65,11 +73,6 @@ class CheckRenewal extends Command
                     }
                     $latestPeriod = $latestOrder->period;
 
-                    $planService = new PlanService($user->plan_id);
-                    $plan = $planService->plan;
-                    if (!$plan) {
-                        throw new Exception("No such plan");
-                    }
                     if (!$plan->renew) {
                         throw new Exception('This subscription cannot be renewed');
                     }
