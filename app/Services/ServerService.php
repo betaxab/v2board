@@ -19,7 +19,22 @@ use Illuminate\Support\Facades\Cache;
 
 class ServerService
 {
-    public function getAvailableVless(User $user): array
+    /** 订阅只需要叶证书，不能直接透传可能混有私钥的 PEM 文件。 */
+    private function clientTlsSettings(array $settings, bool $includePublicCertificate): array
+    {
+        $cert = $settings['tls_cert'] ?? null;
+        $settings = array_diff_key($settings, array_flip([
+            'private_key', 'ech_key', 'tls_cert', 'tls_key',
+            'cert_file', 'key_file', 'provider', 'dns_env',
+        ]));
+        if ($includePublicCertificate && is_string($cert)
+            && preg_match('~-----BEGIN CERTIFICATE-----[a-zA-Z0-9+/=\s]+-----END CERTIFICATE-----~', $cert, $match)) {
+            $settings['tls_cert'] = $match[0];
+        }
+        return $settings;
+    }
+
+    public function getAvailableVless(User $user, bool $includePublicCertificate = false): array
     {
         $servers = [];
         $model = ServerVless::orderBy('sort', 'ASC');
@@ -37,13 +52,7 @@ class ServerService
                 $server[$key]['last_check_at'] = Cache::get(CacheKey::get('SERVER_VLESS_LAST_CHECK_AT', $server[$key]['id']));
             }
             if (isset($server[$key]['tls_settings'])) {
-                $server[$key]['tls_settings'] = array_diff_key(
-                    $server[$key]['tls_settings'],
-                    array_flip([
-                        'private_key', 'ech_key', 'tls_cert', 'tls_key',
-                        'cert_file', 'key_file', 'provider', 'dns_env',
-                    ])
-                );
+                $server[$key]['tls_settings'] = $this->clientTlsSettings($v['tls_settings'], $includePublicCertificate);
             }
             if (isset($server[$key]['encryption_settings'])) {
                 if (isset($server[$key]['encryption_settings']['private_key'])) {
@@ -191,7 +200,7 @@ class ServerService
         return $servers;
     }
 
-    public function getAvailableV2node(User $user)
+    public function getAvailableV2node(User $user, bool $includePublicCertificate = false)
     {
         $servers = [];
         $model = ServerV2node::orderBy('sort', 'ASC');
@@ -206,13 +215,7 @@ class ServerService
                 $v2node[$key]['created_at'] = $v2node[$v['parent_id']]['created_at'];
             }
             if (isset($v2node[$key]['tls_settings'])) {
-                $v2node[$key]['tls_settings'] = array_diff_key(
-                    $v2node[$key]['tls_settings'],
-                    array_flip([
-                        'private_key', 'ech_key', 'tls_cert', 'tls_key',
-                        'cert_file', 'key_file', 'provider', 'dns_env',
-                    ])
-                );
+                $v2node[$key]['tls_settings'] = $this->clientTlsSettings($v['tls_settings'], $includePublicCertificate);
             }
             if (isset($v2node[$key]['encryption_settings'])) {
                 if (isset($v2node[$key]['encryption_settings']['private_key'])) {
@@ -226,7 +229,7 @@ class ServerService
         return $servers;
     }
 
-    public function getAvailableServers(User $user)
+    public function getAvailableServers(User $user, bool $includePublicCertificate = false)
     {
         if (in_array((int)$user->verification_status, [3, 4], true)) {
             $servers = (new FakeServerService())->generate($user);
@@ -237,9 +240,9 @@ class ServerService
                 $this->getAvailableTrojan($user),
                 $this->getAvailableTuic($user),
                 $this->getAvailableHysteria($user),
-                $this->getAvailableVless($user),
+                $this->getAvailableVless($user, $includePublicCertificate),
                 $this->getAvailableAnyTLS($user),
-                $this->getAvailableV2node($user)
+                $this->getAvailableV2node($user, $includePublicCertificate)
             );
         }
         $tmp = array_column($servers, 'name');

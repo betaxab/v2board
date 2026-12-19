@@ -10,10 +10,9 @@ class Singbox
     private $servers;
     private $user;
     private $config;
-    private $internalOutbounds = [];
+    private array $internalOutbounds = [];
+    private array $usedTags = [];
     private $emoji;
-    private string $version;
-    private bool $legacy;
 
     /** 保存订阅用户、节点列表和客户端选项。 */
     public function __construct($user, $servers, bool|array|null $options = null)
@@ -26,19 +25,22 @@ class Singbox
     /** 按客户端要求生成订阅内容。 */
     public function handle()
     {
-        $appName = config('v2board.app_name', 'V2Board');
-
         // flag 只指定订阅格式时，从 User-Agent 中读取内核版本。
-        $pattern = '~sing-box[ /]+v?(\d+(?:\.\d+)*)~i';
+        $pattern = '~(?<![\w-])sing(?:-?box)?[ /]+v?(\d+(?:\.\d+)*)~i';
         if (!preg_match($pattern, (string) request()->input('flag'), $matches)) {
             preg_match($pattern, request()->userAgent() ?? '', $matches);
         }
-        $this->version = $matches[1] ?? '0';
-        $this->legacy = version_compare($this->version, '1.12', '<');
-        $this->config = $this->loadConfig($this->version);
+        if (isset($matches[1]) && version_compare($matches[1], '1.13', '<')) {
+            return response()->json(['message' => 'Please upgrade sing-box to version 1.13 or later.'], 400);
+        }
+
+        $appName = config('v2board.app_name', 'V2Board');
+        $this->config = $this->loadConfig();
         $this->internalOutbounds = [];
-        $proxies = $this->buildProxies($this->emoji);
-        $this->config['outbounds'] = $this->addProxies($proxies);
+        $reserved = array_merge($this->config['outbounds'], $this->config['endpoints'] ?? []);
+        $this->usedTags = array_fill_keys(array_column($reserved, 'tag'), true);
+        [$proxies, $economy] = $this->buildProxies();
+        $this->config['outbounds'] = $this->addProxies($proxies, $economy);
         $user = $this->user;
 
         return response()->json($this->config, 200, [
@@ -50,33 +52,38 @@ class Singbox
         ], JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
     }
 
-    /** 按内核版本选择模板，1.11 专用模板缺失时沿用旧版配置。 */
-    protected function loadConfig(string $version): array
+    /** 优先使用自定义模板。 */
+    private function loadConfig(): array
     {
-        $name = $this->legacy ? 'sing-box.old.json' : 'sing-box.json';
-        $customConfig = resource_path("rules/custom.{$name}");
-        $defaultConfig = resource_path("rules/default.{$name}");
-        $config11 = resource_path('rules/custom11.sing-box.json');
-        if (preg_match('/^1\.11\b/', $version) && is_file($config11)) {
-            $customConfig = $config11;
-        }
-
-        $jsonData = file_get_contents(is_file($customConfig) ? $customConfig : $defaultConfig);
+        $custom = resource_path('rules/custom.sing-box.json');
+        $jsonData = file_get_contents(is_file($custom) ? $custom : resource_path('rules/default.sing-box.json'));
         return json_decode($jsonData, true, 512, JSON_THROW_ON_ERROR);
     }
 
-    /** 按节点协议生成用户可选的出站配置。 */
-    protected function buildProxies($emoji)
+    /** 模板、内部转发和可选节点共用同一个标签空间。 */
+    private function uniqueTag(string $name): string
+    {
+        $tag = $name;
+        for ($i = 2; isset($this->usedTags[$tag]); $i++) {
+            $tag = "{$name} ({$i})";
+        }
+        $this->usedTags[$tag] = true;
+        return $tag;
+    }
+
+    /** 按节点协议生成出站，经济组优先使用后台配置的倍率。 */
+    private function buildProxies(): array
     {
         $proxies = [];
+        $economy = [];
+        $uuid = $this->user['uuid'];
 
         foreach ($this->servers as $item) {
             if ($item['type'] === 'v2node') {
                 $item['type'] = $item['protocol'];
             }
-            $item['network'] ??= 'tcp';
-            // 避免将不支持的传输或加密方式当成普通 TCP 节点下发。
-            if (in_array(strtolower($item['network']), ['kcp', 'mkcp', 'xhttp', 'splithttp'], true)) {
+            $item['network'] = strtolower($item['network'] ?? 'tcp');
+            if (in_array($item['network'], ['kcp', 'mkcp', 'xhttp', 'splithttp'], true)) {
                 continue;
             }
             if ($item['type'] === 'vless' && !empty($item['encryption']) && $item['encryption'] !== 'none') {
@@ -85,80 +92,96 @@ class Singbox
 
             $item['network_settings'] = array_replace_recursive($item['networkSettings'] ?? [], $item['network_settings'] ?? []);
             $item['tls_settings'] = array_replace($item['tlsSettings'] ?? [], $item['tls_settings'] ?? []);
-            $item['name'] = $emoji ? Helper::addEmoji($item['name']) : $item['name'];
+            if ($item['type'] === 'anytls' && ($item['network'] !== 'tcp'
+                || ($item['network_settings']['header']['type'] ?? 'none') !== 'none')) {
+                continue;
+            }
 
-            switch ($item['type']) {
-                case 'shadowsocks':
-                    $ssConfig = $this->buildShadowsocks($this->user['uuid'], $item);
-                    $proxies[] = $ssConfig;
-                    break;
-                case 'trojan':
-                    $trojanConfig = $this->buildTrojan($this->user['uuid'], $item);
-                    $proxies[] = $trojanConfig;
-                    break;
-                case 'vmess':
-                    $vmessConfig = $this->buildVmess($this->user['uuid'], $item);
-                    $proxies[] = $vmessConfig;
-                    break;
-                case 'vless':
-                    $vlessConfig = $this->buildVless($this->user['uuid'], $item);
-                    $proxies[] = $vlessConfig;
-                    break;
-                case 'tuic':
-                    $tuicConfig = $this->buildTuic($this->user['uuid'], $item);
-                    $proxies[] = $tuicConfig;
-                    break;
-                case 'anytls':
-                    if (!$this->legacy) {
-                        $proxies[] = $this->buildAnyTLS($this->user['uuid'], $item);
-                    }
-                    break;
-                case 'hysteria':
-                    $hysteriaConfig = (int) ($item['version'] ?? 1) === 2
-                        ? $this->buildHysteria2($this->user['uuid'], $item)
-                        : $this->buildHysteria($this->user['uuid'], $item);
-                    $proxies[] = $hysteriaConfig;
-                    break;
-                case 'hysteria2':
-                    $hysteria2Config = $this->buildHysteria2($this->user['uuid'], $item);
-                    $proxies[] = $hysteria2Config;
-                    break;
+            $proxy = match ($item['type']) {
+                'shadowsocks' => $this->buildShadowsocks($uuid, $item),
+                'trojan' => $this->buildTrojan($uuid, $item),
+                'vmess' => $this->buildVmess($uuid, $item),
+                'vless' => $this->buildVless($uuid, $item),
+                'tuic' => $this->buildTuic($uuid, $item),
+                'anytls' => $this->buildAnyTLS($uuid, $item),
+                'hysteria' => (int) ($item['version'] ?? 1) === 2
+                    ? $this->buildHysteria2($uuid, $item)
+                    : null,
+                'hysteria2' => $this->buildHysteria2($uuid, $item),
+                default => null,
+            };
+            if ($proxy === null) {
+                continue;
+            }
+            if (isset($proxy['tls']) && !$this->applyTlsSettings($proxy['tls'], $item)) {
+                continue;
+            }
+            if (in_array($item['type'], ['vmess', 'vless', 'trojan'], true)) {
+                $transport = $this->buildTransport($item['network'], $item['network_settings']);
+                if ($transport !== null) {
+                    $proxy['transport'] = $transport;
+                }
+            }
+
+            $name = $proxy['tag'];
+            $proxy['tag'] = $this->uniqueTag($this->emoji ? Helper::addEmoji($name) : $name);
+            $proxies[] = $proxy;
+            $rate = $item['rate'] ?? null;
+            if (!is_numeric($rate)) {
+                $rate = preg_match('/\((\d+(?:\.\d+)?)X\)/i', $name, $matches) ? $matches[1] : 1;
+            }
+            if ($rate <= 1) {
+                $economy[] = $proxy['tag'];
             }
         }
 
-        return $proxies;
+        return [$proxies, $economy];
     }
 
     /** 填充选择器和测速组，内部出站仅用于转发。 */
-    protected function addProxies($proxies)
+    private function addProxies(array $proxies, array $economy): array
     {
         $names = array_column($proxies, 'tag');
-        $economy = array_filter($names, fn ($name) => !preg_match('/\([1-9].*X\)/', $name));
-
-        foreach ($this->config['outbounds'] as &$outbound) {
+        $outbounds = $this->config['outbounds'];
+        // 仅移除没有候选节点的经济组，保留自定义模板预设的成员。
+        if (!$economy) {
+            $outbounds = array_filter($outbounds, fn ($group) =>
+                $group['type'] !== 'urltest' || ($group['tag'] ?? '') !== 'AUTO-ECO' || !empty($group['outbounds'])
+            );
+        }
+        $removedEconomy = count($outbounds) !== count($this->config['outbounds']);
+        foreach ($outbounds as &$outbound) {
             $tag = $outbound['tag'] ?? '';
             $type = $outbound['type'];
+            if ($removedEconomy && isset($outbound['outbounds'])) {
+                $outbound['outbounds'] = array_values(array_diff($outbound['outbounds'], ['AUTO-ECO']));
+                if (($outbound['default'] ?? null) === 'AUTO-ECO') {
+                    unset($outbound['default']);
+                }
+            }
             if ($type === 'urltest' && $tag === 'AUTO-ECO') {
                 $extra = $economy;
-            } elseif (($type === 'selector' && (in_array($tag, ['Proxy', '节点选择'], true) || str_starts_with($tag, '#')))
-                || ($type === 'urltest' && in_array($tag, ['AUTO', '自动选择'], true))) {
+            } elseif (($type === 'selector' && ($tag === 'Proxy' || str_starts_with($tag, '#')))
+                || ($type === 'urltest' && $tag === 'AUTO')) {
                 $extra = $names;
             } else {
                 continue;
             }
             $outbound['outbounds'] = array_values(array_unique(array_merge($outbound['outbounds'] ?? [], $extra)));
+            // 避免客户端用无节点的直连配置覆盖原有订阅。
+            if (!$outbound['outbounds']) {
+                abort(503, 'No compatible sing-box nodes available');
+            }
         }
         unset($outbound);
 
         // 只为本次生成的节点及 ShadowTLS 内部出站指定解析器，保留模板原有设置。
-        $generated = array_merge($proxies, array_values($this->internalOutbounds));
-        if (!$this->legacy) {
-            foreach ($generated as &$proxy) {
-                $proxy['domain_resolver'] = 'local';
-            }
-            unset($proxy);
+        $generated = array_merge($proxies, $this->internalOutbounds);
+        foreach ($generated as &$proxy) {
+            $proxy['domain_resolver'] = 'local';
         }
-        return array_merge($this->config['outbounds'], $generated);
+        unset($proxy);
+        return array_merge($outbounds, $generated);
     }
 
     /** 生成 Shadowsocks 节点及其插件配置。 */
@@ -180,7 +203,7 @@ class Singbox
         $tlsSettings = $server['tls_settings'] ?? [];
         if ((int) ($server['tls'] ?? 0) === 3 && ($tlsSettings['plugin'] ?? null) === 'shadow-tls') {
             $shadowTls = $this->buildShadowTlsOutbound($server);
-            $this->internalOutbounds[$shadowTls['tag']] = $shadowTls;
+            $this->internalOutbounds[] = $shadowTls;
             $array['detour'] = $shadowTls['tag'];
         } elseif (isset($server['obfs']) && $server['obfs'] === 'http') {
             $array['plugin'] = 'obfs-local';
@@ -218,7 +241,7 @@ class Singbox
         }
 
         return [
-            'tag' => $this->buildShadowTlsOutboundTag($server),
+            'tag' => $this->uniqueTag($this->buildShadowTlsOutboundTag($server)),
             'type' => 'shadowtls',
             'server' => $server['host'],
             'server_port' => (int) $server['port'],
@@ -245,6 +268,36 @@ class Singbox
         return 'shadowtls-' . substr(md5(($server['host'] ?? '') . ':' . ($server['port'] ?? '') . ':' . ($server['name'] ?? '')), 0, 12);
     }
 
+    /** VMess、VLESS 和 Trojan 使用相同的 V2Ray 传输字段。 */
+    private function buildTransport(string $network, array $settings): ?array
+    {
+        if ($network === 'tcp' && ($settings['header']['type'] ?? '') === 'http') {
+            $network = 'http';
+            $settings = $settings['header']['request'] ?? [];
+        }
+        $hosts = (array) ($settings['host'] ?? $settings['headers']['Host'] ?? $settings['Host'] ?? []);
+        $hosts = array_map('trim', array_filter($hosts, 'is_string'));
+        $hosts = array_values(array_filter($hosts, fn ($host) => $host !== ''));
+        $path = $settings['path'] ?? '/';
+        if (is_array($path)) {
+            $path = $path[0] ?? '/';
+        }
+
+        return match ($network) {
+            'http' => array_filter(['type' => 'http', 'host' => $hosts, 'path' => $path]),
+            'httpupgrade' => array_filter(['type' => 'httpupgrade', 'host' => $hosts[0] ?? null, 'path' => $path]),
+            'grpc' => array_filter(['type' => 'grpc', 'service_name' => $settings['serviceName'] ?? null]),
+            'ws' => array_filter([
+                'type' => 'ws',
+                'path' => $path,
+                'headers' => $hosts ? ['Host' => $hosts] : null,
+                'max_early_data' => 2048,
+                'early_data_header_name' => 'Sec-WebSocket-Protocol',
+            ]),
+            default => null,
+        };
+    }
+
     /** 生成 VMess 节点并兼容旧版传输和 TLS 字段。 */
     protected function buildVmess($uuid, $server)
     {
@@ -265,37 +318,6 @@ class Singbox
             $tlsConfig['server_name'] = $tlsSettings['server_name'] ?? $tlsSettings['serverName'] ?? '';
             $array['tls'] = $tlsConfig;
         }
-        if ($server['network'] === 'tcp') {
-            $tcpSettings = $server['network_settings'] ?? $server['networkSettings'] ?? [];
-            if (isset($tcpSettings['header']['type']) && $tcpSettings['header']['type'] == 'http') $array['transport']['type'] = $tcpSettings['header']['type'];
-            if (isset($tcpSettings['header']['request']['headers']['Host'])) $array['transport']['host'] = $tcpSettings['header']['request']['headers']['Host'];
-            if (isset($tcpSettings['header']['request']['path'][0])) $array['transport']['path'] = $tcpSettings['header']['request']['path'][0];
-        }
-        if ($server['network'] === 'ws') {
-            $array['transport']['type'] ='ws';
-            $wsSettings = $server['network_settings'] ?? $server['networkSettings'] ?? [];
-            $array['transport']['path'] = $wsSettings['path'] ?? '/';
-            if (isset($wsSettings['headers']['Host']) && !empty($wsSettings['headers']['Host'])) $array['transport']['headers'] = ['Host' => (array) $wsSettings['headers']['Host']];
-            $array['transport']['max_early_data'] = 2048;
-            $array['transport']['early_data_header_name'] = 'Sec-WebSocket-Protocol';
-        }
-        if ($server['network'] === 'grpc') {
-            $array['transport']['type'] ='grpc';
-            $grpcSettings = $server['network_settings'] ?? $server['networkSettings'] ?? [];
-            if (isset($grpcSettings['serviceName'])) $array['transport']['service_name'] = $grpcSettings['serviceName'];
-        }
-
-        if ($server['network'] === 'httpupgrade') {
-            $settings = $server['network_settings'];
-            $array['transport'] = array_filter([
-                'type' => 'httpupgrade',
-                'host' => $settings['host'] ?? $settings['headers']['Host'] ?? null,
-                'path' => $settings['path'] ?? '/',
-            ]);
-        }
-        if (isset($array['tls'])) {
-            $this->applyEch($array['tls'], $tlsSettings);
-        }
         return $array;
     }
 
@@ -310,8 +332,6 @@ class Singbox
             "uuid" => $password,
             "packet_encoding" => "xudp"
         ];
-
-        $tlsSettings = $server['tls_settings'] ?? [];
 
         if (!empty($server['tls'])) {
             $tlsConfig = [];
@@ -337,41 +357,6 @@ class Singbox
             $array['tls'] = $tlsConfig;
         }
 
-        if ($server['network'] === 'tcp') {
-            $tcpSettings = $server['network_settings'];
-            if (isset($tcpSettings['header']['type']) && $tcpSettings['header']['type'] == 'http') $array['transport']['type'] = $tcpSettings['header']['type'];
-            if (isset($tcpSettings['header']['request']['headers']['Host'])) $array['transport']['host'] = $tcpSettings['header']['request']['headers']['Host'];
-            if (isset($tcpSettings['header']['request']['path'][0])) $array['transport']['path'] = $tcpSettings['header']['request']['path'][0];
-        }
-        if ($server['network'] === 'ws') {
-            $array['transport']['type'] ='ws';
-            if ($server['network_settings']) {
-                $wsSettings = $server['network_settings'];
-                if (isset($wsSettings['path']) && !empty($wsSettings['path'])) $array['transport']['path'] = $wsSettings['path'];
-                if (isset($wsSettings['headers']['Host']) && !empty($wsSettings['headers']['Host'])) $array['transport']['headers'] = ['Host' => (array) $wsSettings['headers']['Host']];
-                $array['transport']['max_early_data'] = 2048;
-                $array['transport']['early_data_header_name'] = 'Sec-WebSocket-Protocol';
-            }
-        }
-        if ($server['network'] === 'grpc') {
-            $array['transport']['type'] ='grpc';
-            if ($server['network_settings']) {
-                $grpcSettings = $server['network_settings'];
-                if (isset($grpcSettings['serviceName'])) $array['transport']['service_name'] = $grpcSettings['serviceName'];
-            }
-        }
-
-        if ($server['network'] === 'httpupgrade') {
-            $settings = $server['network_settings'];
-            $array['transport'] = array_filter([
-                'type' => 'httpupgrade',
-                'host' => $settings['host'] ?? $settings['headers']['Host'] ?? null,
-                'path' => $settings['path'] ?? '/',
-            ]);
-        }
-        if (isset($array['tls'])) {
-            $this->applyEch($array['tls'], $tlsSettings);
-        }
         return $array;
     }
 
@@ -392,36 +377,6 @@ class Singbox
             'server_name' => $server['server_name'] ?? ($tlsSettings['server_name'] ?? '')
         ];
 
-        if(isset($server['network']) && in_array($server['network'], ["grpc", "ws"])){
-            $array['transport']['type'] = $server['network'];
-            // grpc配置
-            if($server['network'] === "grpc" && isset($server['network_settings']['serviceName'])) {
-                $array['transport']['service_name'] = $server['network_settings']['serviceName'];
-            }
-            // ws配置
-            if($server['network'] === "ws") {
-                if(isset($server['network_settings']['path'])) {
-                    $array['transport']['path'] = $server['network_settings']['path'] ?? '/';
-                }
-                if(isset($server['network_settings']['headers']['Host'])){
-                    $array['transport']['headers'] = ['Host' => (array) $server['network_settings']['headers']['Host']];
-                }
-                $array['transport']['max_early_data'] = 2048;
-                $array['transport']['early_data_header_name'] = 'Sec-WebSocket-Protocol';
-            }
-        }
-
-        if ($server['network'] === 'httpupgrade') {
-            $settings = $server['network_settings'];
-            $array['transport'] = array_filter([
-                'type' => 'httpupgrade',
-                'host' => $settings['host'] ?? $settings['headers']['Host'] ?? null,
-                'path' => $settings['path'] ?? '/',
-            ]);
-        }
-        if (isset($array['tls'])) {
-            $this->applyEch($array['tls'], $tlsSettings);
-        }
         return $array;
     }
 
@@ -486,91 +441,103 @@ class Singbox
         }
         $array['tls'] = $tlsConfig;
 
-        if ($server['network'] === 'tcp') {
-            $tcpSettings = $server['network_settings'];
-            if (isset($tcpSettings['header']['type']) && $tcpSettings['header']['type'] == 'http') $array['transport']['type'] = $tcpSettings['header']['type'];
-            if (isset($tcpSettings['header']['request']['headers']['Host'])) $array['transport']['host'] = $tcpSettings['header']['request']['headers']['Host'];
-            if (isset($tcpSettings['header']['request']['path'][0])) $array['transport']['path'] = $tcpSettings['header']['request']['path'][0];
-        }
-        if ($server['network'] === 'ws') {
-            $array['transport']['type'] ='ws';
-            if ($server['network_settings']) {
-                $wsSettings = $server['network_settings'];
-                if (isset($wsSettings['path']) && !empty($wsSettings['path'])) $array['transport']['path'] = $wsSettings['path'];
-                if (isset($wsSettings['headers']['Host']) && !empty($wsSettings['headers']['Host'])) $array['transport']['headers'] = ['Host' => (array) $wsSettings['headers']['Host']];
-                $array['transport']['max_early_data'] = 2048;
-                $array['transport']['early_data_header_name'] = 'Sec-WebSocket-Protocol';
-            }
-        }
-        if ($server['network'] === 'grpc') {
-            $array['transport']['type'] ='grpc';
-            if ($server['network_settings']) {
-                $grpcSettings = $server['network_settings'];
-                if (isset($grpcSettings['serviceName'])) $array['transport']['service_name'] = $grpcSettings['serviceName'];
-            }
-        }
-        if ($server['network'] === 'httpupgrade') {
-            $settings = $server['network_settings'];
-            $array['transport'] = array_filter([
-                'type' => 'httpupgrade',
-                'host' => $settings['host'] ?? $settings['headers']['Host'] ?? null,
-                'path' => $settings['path'] ?? '/',
-            ]);
-        }
-        if (isset($array['tls'])) {
-            $this->applyEch($array['tls'], $tlsSettings);
-        }
         return $array;
     }
 
-    /** 根据节点配置附加 Cloudflare 或自定义 ECH 参数。 */
-    private function applyEch(array &$tls, array $settings): void
+    /** 无法按节点要求校验证书或加载 ECH 配置时，跳过该节点。 */
+    private function applyTlsSettings(array &$tls, array $server): bool
     {
-        if ($this->legacy) {
-            return;
+        if (!empty($tls['reality'])) {
+            return true;
+        }
+        if (!$this->applyCertificate($tls, $server)) {
+            return false;
         }
 
-        if (($settings['ech'] ?? '') === 'cloudflare') {
+        $settings = $server['tls_settings'];
+        $mode = $settings['ech'] ?? '';
+        if ($mode === 'cloudflare') {
             $tls['ech'] = ['enabled' => true, 'query_server_name' => 'cloudflare-ech.com'];
-        } elseif (($settings['ech'] ?? '') === 'custom' && !empty($settings['ech_config'])) {
-            $tls['ech'] = ['enabled' => true, 'config' => (array) $settings['ech_config']];
+        } elseif ($mode === 'custom') {
+            $config = $this->echConfig($settings['ech_config'] ?? '');
+            if ($config === null) {
+                return false;
+            }
+            $tls['ech'] = ['enabled' => true, 'config' => $config];
         }
+        return true;
     }
 
-    /** 内核支持跳跃端口时下发端口列表，否则只下发首个端口。 */
-    private function hysteriaPorts(array $server, string $minVersion): array
+    /** 面板保存整张证书的指纹，sing-box 1.13 起支持的是公钥指纹。 */
+    private function applyCertificate(array &$tls, array $server): bool
+    {
+        $settings = $server['tls_settings'];
+        $pin = $settings['pinned_peer_cert_sha256'] ?? '';
+        $pinned = !is_string($pin) || trim($pin) !== '';
+        if (!$pinned && ($settings['cert_mode'] ?? '') !== 'remote') {
+            return true;
+        }
+
+        $tls['insecure'] = false;
+        $pem = $settings['tls_cert'] ?? '';
+        if (!is_string($pem) || !str_starts_with($pem, '-----BEGIN CERTIFICATE-----')) {
+            return !$pinned;
+        }
+        $cert = @openssl_x509_read($pem);
+        if (!$cert) {
+            return false;
+        }
+        if ($pinned && openssl_x509_fingerprint($cert, 'sha256') !== Helper::getTlsCertificateFingerprint($server)) {
+            return false;
+        }
+
+        $key = openssl_pkey_get_public($cert);
+        $details = $key ? openssl_pkey_get_details($key) : false;
+        if (!$details) {
+            return false;
+        }
+        $encoded = str_replace(['-----BEGIN PUBLIC KEY-----', '-----END PUBLIC KEY-----'], '', $details['key']);
+        $der = base64_decode($encoded, true);
+        if ($der === false) {
+            return false;
+        }
+        $tls['certificate_public_key_sha256'] = [base64_encode(hash('sha256', $der, true))];
+        return true;
+    }
+
+    /** 将面板的单条 ECHConfig 或已有的 ECHConfigList 统一输出为 PEM。 */
+    private function echConfig(string|array $config): ?array
+    {
+        $begin = '-----BEGIN ECH CONFIGS-----';
+        $end = '-----END ECH CONFIGS-----';
+        $encoded = str_replace([$begin, $end], '', implode("\n", (array) $config));
+        $bytes = base64_decode($encoded, true);
+        if ($bytes === false || strlen($bytes) < 4) {
+            return null;
+        }
+        if (str_starts_with($bytes, "\xfe\x0d")) {
+            if (unpack('n', $bytes, 2)[1] !== strlen($bytes) - 4) {
+                return null;
+            }
+            $bytes = pack('n', strlen($bytes)) . $bytes;
+        }
+        if (unpack('n', $bytes)[1] !== strlen($bytes) - 2) {
+            return null;
+        }
+        return [$begin, ...str_split(base64_encode($bytes), 64), $end];
+    }
+
+    /** 跳跃端口列表中的单个端口也必须写成范围。 */
+    private function hysteriaPorts(array $server): array
     {
         $ports = array_map('trim', explode(',', (string) ($server['mport'] ?? $server['port'])));
-        $multiple = count($ports) > 1 || str_contains($ports[0], '-');
-        if ($multiple && version_compare($this->version, $minVersion, '>=')) {
-            return ['server_ports' => str_replace('-', ':', $ports), 'hop_interval' => '30s'];
+        if (count($ports) === 1 && !str_contains($ports[0], '-')) {
+            return ['server_port' => (int) $ports[0]];
         }
-        return ['server_port' => (int) $ports[0]];
-    }
-
-    /** 按用户限速生成 Hysteria 1 节点。 */
-    protected function buildHysteria($password, $server)
-    {
-        $limit = $this->user['speed_limit'] ?? 0;
-        $array = [
-            'tag' => $server['name'],
-            'type' => 'hysteria',
-            'server' => $server['host'],
-            'auth_str' => $password,
-            'up_mbps' => $limit ? min($server['down_mbps'], $limit) : $server['down_mbps'],
-            'down_mbps' => $limit ? min($server['up_mbps'], $limit) : $server['up_mbps'],
-            'disable_mtu_discovery' => true,
-            'tls' => [
-                'enabled' => true,
-                'insecure' => (bool) ($server['insecure'] ?? $server['tls_settings']['allow_insecure'] ?? 0),
-                'server_name' => $server['server_name'] ?? $server['tls_settings']['server_name'] ?? '',
-            ],
-        ];
-        $array += $this->hysteriaPorts($server, '1.12');
-        if (!empty($server['obfs_password'])) {
-            $array['obfs'] = $server['obfs_password'];
-        }
-        return $array;
+        $ranges = array_map(fn ($port) => str_contains($port, '-')
+            ? str_replace('-', ':', $port)
+            : "{$port}:{$port}", $ports);
+        return ['server_ports' => $ranges, 'hop_interval' => '30s'];
     }
 
     /** 生成 Hysteria 2 节点及其端口与混淆配置。 */
@@ -583,7 +550,7 @@ class Singbox
             'server' => $server['host'],
         ];
 
-        $array += $this->hysteriaPorts($server, '1.11');
+        $array += $this->hysteriaPorts($server);
         $tlsSettings = $server['tls_settings'] ?? [];
         $array['tls'] = [
             'enabled' => true,

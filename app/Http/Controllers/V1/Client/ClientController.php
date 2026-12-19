@@ -26,12 +26,16 @@ class ClientController extends Controller
         $userService = new UserService();
         if ($userService->isAvailable($user)) {
             $serverService = new ServerService();
-            $servers = $serverService->getAvailableServers($user);
             $protocol = $this->resolveProtocol($flag);
+            $servers = $serverService->getAvailableServers($user, $protocol === Singbox::class);
+            // sing-box 自行校验证书，不能将固定指纹降级为跳过验证。
+            if ($protocol === Singbox::class) {
+                return (new Singbox($user, $servers, $request->boolean('emoji')))->handle();
+            }
+
             $handlesSubscribeInfo = in_array($protocol, [
                 Clash::class, ClashMeta::class, ClashNyanpasu::class,
                 ClashVerge::class, FlClash::class, Stash::class,
-                Singbox::class,
             ], true);
             if ($flag && !$handlesSubscribeInfo) {
                 $this->setSubscribeInfoToServers($servers, $user);
@@ -39,7 +43,7 @@ class ClientController extends Controller
 
             $allowInsecureWithoutPin = in_array($protocol, [
                 Clash::class, ClashMeta::class, ClashNyanpasu::class, ClashVerge::class,
-                FlClash::class, Singbox::class,
+                FlClash::class,
             ], true);
             foreach ($servers as $key => $server) {
                 $type = $server['type'] === 'v2node' ? $server['protocol'] : $server['type'];
@@ -83,10 +87,12 @@ class ClientController extends Controller
         if ($flag === '') {
             return Legacy::class;
         }
+        if (preg_match('~^sing(?:box)?(?:[ /]+v?\d+(?:\.\d+)*\b|$)~', $flag)) {
+            return Singbox::class;
+        }
         $flag = match ($flag) {
             'meta' => 'clashmeta',
             'verge', 'clashverge' => 'clash-verge',
-            'sing', 'singbox' => 'sing-box',
             default => str_replace('quantumult x', 'quantumult%20x', $flag),
         };
         $firstPart = preg_split('/[\s;]+/', $flag, 2)[0];
