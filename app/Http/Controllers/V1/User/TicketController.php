@@ -187,8 +187,11 @@ class TicketController extends Controller
         }
         $user = User::find($request->user['id']);
         $limit = config('v2board.commission_withdraw_limit', 100);
-        if ($limit > ($user->commission_balance / 100)) {
-            abort(500, __('The current required minimum withdrawal commission is :limit', ['limit' => $limit]));
+        $commissionBalance = $user->commission_balance / 100;
+        if ($commissionBalance < $limit) {
+            abort(500, __('Your commission balance of :balance CNY is below the withdrawal minimum.', [
+                'balance' => $commissionBalance,
+            ]));
         }
         DB::beginTransaction();
         $subject = __('[Commission Withdrawal Request] This ticket is opened by the system');

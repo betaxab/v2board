@@ -16,7 +16,7 @@
     "Ticket reply failed": "工单回复失败",
     "Close failed": "关闭失败",
     "Unsupported withdrawal method": "不支持的提现方式",
-    "The current required minimum withdrawal commission is :limit": "当前系统要求的最少提现佣金为：¥:limitCNY",
+    "Your commission balance of :balance CNY is below the withdrawal minimum.": "当前佣金仅为 :balance 元，不满足提现条件！",
     "[Commission Withdrawal Request] This ticket is opened by the system": "[提现申请] 本工单由系统发出",
     "Withdrawal method": "提现方式",
     "Withdrawal account": "提现账号",
