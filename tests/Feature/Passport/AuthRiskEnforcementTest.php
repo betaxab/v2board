@@ -483,7 +483,7 @@ class AuthRiskEnforcementTest extends TestCase
             if ($entryPoint === 'password_login') {
                 $response = $this->passwordLogin($user, $clientIp);
             } else {
-                $verify = 'matrix-token-secret';
+                $verify = md5('matrix-token-secret');
                 Cache::put(CacheKey::get('TEMP_TOKEN', $verify), $user->id, 60);
                 $response = $this->quickTokenLogin($verify, $clientIp);
             }
@@ -571,7 +571,7 @@ class AuthRiskEnforcementTest extends TestCase
     {
         $user = $this->createUser(['verification_status' => 1]);
         $this->bindFailIfCalledEmailRiskService();
-        $verify = 'quick-token-secret';
+        $verify = md5('quick-token-secret');
         $key = CacheKey::get('TEMP_TOKEN', $verify);
         Cache::put($key, $user->id, 60);
 
@@ -599,7 +599,7 @@ class AuthRiskEnforcementTest extends TestCase
         if ($entryPoint === 'password_login') {
             $response = $this->passwordLogin($user);
         } else {
-            $verify = "status-token-{$currentStatus}";
+            $verify = md5("status-token-{$currentStatus}");
             Cache::put(CacheKey::get('TEMP_TOKEN', $verify), $user->id, 60);
             $response = $this->quickTokenLogin($verify);
         }
@@ -673,7 +673,7 @@ class AuthRiskEnforcementTest extends TestCase
         $service->shouldNotReceive('enforceLogin');
         $this->app->instance(IpRiskAuthService::class, $service);
 
-        $response = $this->quickTokenLogin('unknown-token');
+        $response = $this->quickTokenLogin(md5('unknown-token'));
 
         $response->assertStatus(500);
         $this->assertSame(0, DB::table('v2_log')->count());
@@ -684,7 +684,7 @@ class AuthRiskEnforcementTest extends TestCase
      */
     public function testQuickTokenForMissingUserDoesNotInvokeRiskEnforcement(): void
     {
-        $verify = 'missing-user-token';
+        $verify = md5('missing-user-token');
         Cache::put(CacheKey::get('TEMP_TOKEN', $verify), 99999, 60);
         $service = Mockery::mock(IpRiskAuthService::class);
         $service->shouldNotReceive('enforceLogin');
@@ -702,7 +702,7 @@ class AuthRiskEnforcementTest extends TestCase
     public function testBannedQuickTokenUserDoesNotInvokeRiskEnforcement(): void
     {
         $user = $this->createUser(['verification_status' => 2, 'banned' => 1]);
-        $verify = 'banned-user-token';
+        $verify = md5('banned-user-token');
         Cache::put(CacheKey::get('TEMP_TOKEN', $verify), $user->id, 60);
         $service = Mockery::mock(IpRiskAuthService::class);
         $service->shouldNotReceive('enforceLogin');
