@@ -89,6 +89,7 @@
     "The coupon can only be used :limit_use_with_user per person": "The coupon can only be used :limit_use_with_user per person",
     "The coupon code cannot be used for this period": "The coupon code cannot be used for this period",
     "Request failed, please try again later": "Request failed, please try again later",
+    "Your used data is greater than the subscription to be purchased, please purchase a data reset package first or wait for the data to reset automatically": "Your used data is greater than the subscription to be purchased, please purchase a data reset package first or wait for the data to reset automatically",
     "Register frequently, please try again after :minute minute": "Register frequently, please try again after :minute minute",
     "Uh-oh, we've had some problems, we're working on it.": "Uh-oh, we've had some problems, we're working on it",
     "This subscription reset package does not apply to your subscription": "This subscription reset package does not apply to your subscription",

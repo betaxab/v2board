@@ -156,6 +156,14 @@ class OrderController extends Controller
             abort(500, __('This subscription has expired, please change to another subscription'));
         }
 
+        // If used transfer data is greater than to be purchased subscription
+        if ($user->plan_id !== $plan->id) {
+            $dataUsage = round(($user->d + $user->u) / 1073741824, 2);
+            if ($dataUsage >= $plan->transfer_enable && $user->expired_at > time()) {
+                abort(500, __('Your used data is greater than the subscription to be purchased, please purchase a data reset package first or wait for the data to reset automatically'));
+            }
+        }
+
         DB::beginTransaction();
         $order = new Order();
         $orderService = new OrderService($order);
