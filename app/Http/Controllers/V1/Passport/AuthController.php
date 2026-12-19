@@ -13,12 +13,12 @@ use App\Models\User;
 use App\Services\AuthService;
 use App\Services\EmailRiskAuthService;
 use App\Services\IpRiskAuthService;
+use App\Services\TurnstileService;
 use App\Utils\CacheKey;
 use App\Utils\Dict;
 use App\Utils\Helper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
-use ReCaptcha\ReCaptcha;
 
 class AuthController extends Controller
 {
@@ -39,7 +39,7 @@ class AuthController extends Controller
     /**
      * 完成注册校验、独立风控、用户保存和会话签发。
      */
-    public function register(AuthRegister $request)
+    public function register(AuthRegister $request, TurnstileService $turnstile)
     {
         if ((int)config('v2board.register_limit_by_ip_enable', 0)) {
             $registerCountByIP = Cache::get(CacheKey::get('REGISTER_IP_RATE_LIMIT', $request->ip())) ?? 0;
@@ -49,12 +49,8 @@ class AuthController extends Controller
                 ]));
             }
         }
-        if ((int)config('v2board.recaptcha_enable', 0)) {
-            $recaptcha = new ReCaptcha(config('v2board.recaptcha_key'));
-            $recaptchaResp = $recaptcha->verify($request->input('recaptcha_data'));
-            if (!$recaptchaResp->isSuccess()) {
-                abort(500, __('Invalid code is incorrect'));
-            }
+        if ((int)config('v2board.recaptcha_enable', 0) && !$turnstile->validate($request->input('recaptcha_data'))) {
+            abort(500, __('Invalid code is incorrect'));
         }
         if ((int)config('v2board.email_whitelist_enable', 0)) {
             if (!Helper::emailSuffixVerify(

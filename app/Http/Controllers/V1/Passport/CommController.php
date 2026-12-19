@@ -7,6 +7,7 @@ use App\Http\Requests\Passport\CommSendEmailVerify;
 use App\Jobs\SendEmailJob;
 use App\Models\InviteCode;
 use App\Models\User;
+use App\Services\TurnstileService;
 use App\Utils\CacheKey;
 use App\Utils\Dict;
 use App\Utils\Helper;
@@ -14,7 +15,6 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
-use ReCaptcha\ReCaptcha;
 use Illuminate\Support\Facades\RateLimiter;
 
 use function PHPUnit\Framework\isEmpty;
@@ -28,7 +28,7 @@ class CommController extends Controller
         ]);
     }
 
-    public function sendEmailVerify(CommSendEmailVerify $request)
+    public function sendEmailVerify(CommSendEmailVerify $request, TurnstileService $turnstile)
     {
         $ip = $request->ip();
         if (RateLimiter::tooManyAttempts($ip, 3)) {
@@ -36,12 +36,8 @@ class CommController extends Controller
         }
         RateLimiter::hit($ip, 60);
 
-        if ((int)config('v2board.recaptcha_enable', 0)) {
-            $recaptcha = new ReCaptcha(config('v2board.recaptcha_key'));
-            $recaptchaResp = $recaptcha->verify($request->input('recaptcha_data'));
-            if (!$recaptchaResp->isSuccess()) {
-                abort(500, __('Invalid code is incorrect'));
-            }
+        if ((int)config('v2board.recaptcha_enable', 0) && !$turnstile->validate($request->input('recaptcha_data'))) {
+            abort(500, __('Invalid code is incorrect'));
         }
         $email = $request->input('email');
         $cacheKeyEmail = strtolower(trim((string)$email));

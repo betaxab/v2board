@@ -18302,14 +18302,14 @@
                 h()(a, n)
             }
         }
-        var x = "onloadcallback"
+        var x = "onloadTurnstileCallback"
           , O = "grecaptcha";
         function E() {
             return "undefined" !== typeof window && window.recaptchaOptions || {}
         }
         function _() {
             E();
-            return "https://www.recaptcha.net/recaptcha/api.js?onload=".concat(x, "&render=explicit")
+            return "https://challenges.cloudflare.com/turnstile/v0/api.js?compat=recaptcha&onload=".concat(x, "&render=explicit")
         }
         var k = w(_, {
             callbackName: x,
@@ -18332,6 +18332,8 @@
             }
             handle(e) {
                 setTimeout(()=>{
+                    if (!e || !this.state.visible)
+                        return;
                     this.hide(),
                     "function" === typeof this.props.callback && this.props.callback(e)
                 }
