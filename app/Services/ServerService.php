@@ -19,6 +19,17 @@ use Illuminate\Support\Facades\Cache;
 
 class ServerService
 {
+    private const SERVER_MODELS = [
+        'v2node' => ServerV2node::class,
+        'vmess' => ServerVmess::class,
+        'shadowsocks' => ServerShadowsocks::class,
+        'trojan' => ServerTrojan::class,
+        'tuic' => ServerTuic::class,
+        'hysteria' => ServerHysteria::class,
+        'vless' => ServerVless::class,
+        'anytls' => ServerAnytls::class,
+    ];
+
     /** 订阅只需要叶证书，不能直接透传可能混有私钥的 PEM 文件。 */
     private function clientTlsSettings(array $settings, bool $includePublicCertificate): array
     {
@@ -469,27 +480,18 @@ class ServerService
         return $routes;
     }
 
+    /** 按已支持的节点类型查找上报节点。 */
     public function getServer($serverId, $serverType)
     {
-        switch ($serverType) {
-            case 'v2node':
-                return ServerV2node::find($serverId);
-            case 'vmess':
-                return ServerVmess::find($serverId);
-            case 'shadowsocks':
-                return ServerShadowsocks::find($serverId);
-            case 'trojan':
-                return ServerTrojan::find($serverId);
-            case 'tuic':
-                return ServerTuic::find($serverId);
-            case 'hysteria':
-                return ServerHysteria::find($serverId);
-            case 'vless':
-                return ServerVless::find($serverId);
-            case 'anytls':
-                return ServerAnytls::find($serverId);
-            default:
-                return false;
+        $model = is_string($serverType) ? self::SERVER_MODELS[$serverType] ?? null : null;
+        return $model ? $model::find($serverId) : false;
+    }
+
+    /** 校验统计归属，避免新上报写入历史汇总或未知节点类型。 */
+    public static function assertTrafficNode(array $server, string $type): void
+    {
+        if (!is_int($server['id'] ?? null) || $server['id'] <= 0 || !isset(self::SERVER_MODELS[$type])) {
+            throw new \InvalidArgumentException('Invalid traffic node.');
         }
     }
 }

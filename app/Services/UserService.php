@@ -251,11 +251,15 @@ class UserService
             ->exists();
     }
 
+    /** 同一次上报的两个统计任务共用接收日，避免跨日执行错账。 */
     public function trafficFetch(array $server, string $protocol, array $data)
     {
+        ServerService::assertTrafficNode($server, $protocol);
+        $recordAt = today()->timestamp;
+
         TrafficFetchJob::dispatch($data, $server, $protocol);
-        StatUserJob::dispatch($data, $server, $protocol, 'd');
-        StatServerJob::dispatch($data, $server, $protocol, 'd');
+        StatUserJob::dispatch($data, $server, $protocol, 'd', $recordAt);
+        StatServerJob::dispatch($data, $server, $protocol, 'd', $recordAt);
     }
 
     public static function getMaxId()

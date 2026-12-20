@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\StatServer;
+use App\Services\ServerService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -13,43 +14,31 @@ use Illuminate\Support\Facades\DB;
 class StatServerJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
-    //protected $u;
-    //protected $d;
     protected $data;
     protected $server;
     protected $protocol;
     protected $recordType;
+    protected ?int $recordAt = null;
 
     public $tries = 3;
     public $timeout = 60;
 
-    /**
-     * Create a new job instance.
-     *
-     * @return void
-     */
-    public function __construct(array $data,array $server, $protocol, $recordType = 'd')
+    /** 将一次节点上报加入节点统计队列。 */
+    public function __construct(array $data, array $server, $protocol, $recordType = 'd', ?int $recordAt = null)
     {
         $this->onQueue('stat');
-        //$this->u = $u;
-        //$this->d = $d;
         $this->data = $data;
         $this->server = $server;
         $this->protocol = $protocol;
         $this->recordType = $recordType;
+        $this->recordAt = $recordAt;
     }
 
-    /**
-     * Execute the job.
-     *
-     * @return void
-     */
-    public function handle()
+    /** 按接收日统计节点流量，旧队列任务沿用执行日。 */
+    public function handle(): void
     {
-        $recordAt = strtotime(date('Y-m-d'));
-        if ($this->recordType === 'm') {
-            //
-        }
+        ServerService::assertTrafficNode($this->server, $this->protocol);
+        $recordAt = $this->recordAt ?? today()->timestamp;
         try {
             DB::beginTransaction();
             $u = 0;

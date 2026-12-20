@@ -3,13 +3,10 @@
 namespace App\Console\Commands;
 
 use App\Models\Log;
-use App\Models\Plan;
 use App\Models\StatServer;
 use App\Models\StatUser;
-use App\Utils\Helper;
+use App\Services\StatisticalService;
 use Illuminate\Console\Command;
-use App\Models\User;
-use Illuminate\Support\Facades\DB;
 
 class ResetLog extends Command
 {
@@ -45,8 +42,9 @@ class ResetLog extends Command
      */
     public function handle()
     {
-        StatUser::where('record_at', '<', strtotime('-2 month', time()))->delete();
-        StatServer::where('record_at', '<', strtotime('-2 month', time()))->delete();
+        $retentionStart = StatisticalService::trafficRetentionStart();
+        StatUser::where('record_at', '<', $retentionStart)->delete();
+        StatServer::where('record_at', '<', $retentionStart)->delete();
         Log::where('created_at', '<', strtotime('-1 month', time()))->delete();
     }
 }

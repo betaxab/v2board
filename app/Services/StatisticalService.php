@@ -21,6 +21,12 @@ class StatisticalService {
         ini_set('memory_limit', -1);
     }
 
+    /** 统计清理和明细查询共用的最早保留日零点。 */
+    public static function trafficRetentionStart(): int
+    {
+        return today()->subMonthsNoOverflow(2)->startOfDay()->timestamp;
+    }
+
     public function setStartAt($timestamp) {
         $this->startAt = $timestamp;
     }

@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\StatUser;
+use App\Services\ServerService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -17,34 +18,36 @@ class StatUserJob implements ShouldQueue
     protected $server;
     protected $protocol;
     protected $recordType;
+    protected ?int $recordAt = null;
 
     public $tries = 3;
     public $timeout = 60;
 
     /** 将一次节点上报加入用户统计队列。 */
-    public function __construct(array $data, array $server, $protocol, $recordType = 'd')
+    public function __construct(array $data, array $server, $protocol, $recordType = 'd', ?int $recordAt = null)
     {
         $this->onQueue('stat');
         $this->data = $data;
         $this->server = $server;
         $this->protocol = $protocol;
         $this->recordType = $recordType;
+        $this->recordAt = $recordAt;
     }
 
-    /** 按用户、倍率和日期原子累加流量，所有批次一起提交或回滚。 */
+    /** 按用户、日期、上报节点和倍率原子累加流量，所有批次一起提交或回滚。 */
     public function handle(): void
     {
         if (!$this->data) {
             return;
         }
 
+        ServerService::assertTrafficNode($this->server, $this->protocol);
         $attributes = [
-            // 同倍率节点共用一条记录，节点信息只在首次插入时写入。
             'server_id' => $this->server['id'],
             'server_type' => $this->protocol,
             'server_rate' => $this->server['rate'],
             'record_type' => $this->recordType,
-            'record_at' => today()->timestamp,
+            'record_at' => $this->recordAt ?? today()->timestamp,
         ];
 
         $increments = [
@@ -60,7 +63,7 @@ class StatUserJob implements ShouldQueue
                 foreach ($chunk as $userId => [$upload, $download]) {
                     $rows[] = $attributes + ['user_id' => $userId, 'u' => $upload, 'd' => $download];
                 }
-                StatUser::upsert($rows, ['server_rate', 'user_id', 'record_at'], $increments);
+                StatUser::upsert($rows, ['user_id', 'record_at', 'server_type', 'server_id', 'server_rate'], $increments);
             }
         }, 3);
     }
