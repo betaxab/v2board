@@ -5,6 +5,7 @@ namespace App\Http\Controllers\V1\Admin\Server;
 use App\Http\Controllers\Controller;
 use App\Models\ServerV2node;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use ParagonIE_Sodium_Compat as SodiumCompat;
 use App\Utils\Helper;
 
@@ -15,7 +16,8 @@ class V2nodeController extends Controller
         $params = $request->validate([
             'group_id' => 'required',
             'route_id' => 'nullable|array',
-            'name' => 'required',
+            'name' => 'required|string',
+            'node_name' => 'nullable|string|max:255',
             'parent_id' => 'nullable|integer',
             'host' => 'required',
             'listen_ip' => 'nullable',
@@ -41,10 +43,11 @@ class V2nodeController extends Controller
             'obfs_password' => 'nullable',
             'padding_scheme' => 'nullable',
             'tags' => 'nullable|array',
-            'rate' => 'required',
+            'rate' => 'required|numeric|decimal:0,2|between:0,99999999.99',
             'show' => 'nullable|in:0,1',
             'sort' => 'nullable'
         ]);
+        $params['rate'] = $request->float('rate');
         $params['tls'] = (int)$params['tls'];
         $server = null;
         if ($request->input('id')) {
@@ -53,6 +56,7 @@ class V2nodeController extends Controller
                 abort(500, '服务器不存在');
             }
         }
+        $this->validateTrafficName($params, $server);
         if ($params['protocol'] == 'anytls' && $params['tls'] === 0) {
             $params['tls'] = 1;
         }
@@ -323,6 +327,18 @@ class V2nodeController extends Controller
         ]);
     }
 
+    /** 按保存后的可见性与名称检查冲突，兼容旧表单漏传和显式清空。 */
+    private function validateTrafficName(array $params, ?ServerV2node $server): void
+    {
+        $values = array_replace($server?->only(['show', 'name', 'node_name']) ?? [], $params);
+        $publicName = $values['node_name'] ?? null;
+        if (empty($values['show']) && $publicName !== null && $publicName === $values['name']) {
+            throw ValidationException::withMessages([
+                'node_name' => '隐藏节点的流量显示名称不能与节点名称相同。',
+            ]);
+        }
+    }
+
     public function drop(Request $request)
     {
         if ($request->input('id')) {
@@ -347,6 +363,7 @@ class V2nodeController extends Controller
         if (!$server) {
             abort(500, '该服务器不存在');
         }
+        $this->validateTrafficName($params, $server);
         try {
             $server->update($params);
         } catch (\Exception $e) {
@@ -360,10 +377,11 @@ class V2nodeController extends Controller
     public function copy(Request $request)
     {
         $server = ServerV2node::find($request->input('id'));
-        $server->show = 0;
         if (!$server) {
             abort(500, '服务器不存在');
         }
+        $server->show = 0;
+        $server->node_name = null;
         if (!ServerV2node::create($server->toArray())) {
             abort(500, '复制失败');
         }

@@ -20,11 +20,12 @@ class AnyTLSController extends Controller
             'port' => 'required',
             'server_port' => 'required',
             'tags' => 'nullable|array',
-            'rate' => 'required|numeric',
+            'rate' => 'required|numeric|decimal:0,2|between:0,99999999.99',
             'server_name' => 'nullable',
             'insecure' => 'required|in:0,1',
             'padding_scheme' => 'nullable',
         ]);
+        $params['rate'] = $request->float('rate');
 
         if (isset($params['padding_scheme'])) {
             $params['padding_scheme'] = json_decode($params['padding_scheme']);

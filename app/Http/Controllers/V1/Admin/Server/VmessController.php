@@ -13,6 +13,7 @@ class VmessController extends Controller
     public function save(ServerVmessSave $request)
     {
         $params = $request->validated();
+        $params['rate'] = $request->float('rate');
 
         if ($request->input('id')) {
             $server = ServerVmess::find($request->input('id'));

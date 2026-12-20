@@ -28,10 +28,11 @@ class VlessController extends Controller
             'encryption' => 'nullable',
             'encryption_settings' => 'nullable|array',
             'tags' => 'nullable|array',
-            'rate' => 'required',
+            'rate' => 'required|numeric|decimal:0,2|between:0,99999999.99',
             'show' => 'nullable|in:0,1',
             'sort' => 'nullable'
         ]);
+        $params['rate'] = $request->float('rate');
 
         if (isset($params['tls']) && (int)$params['tls'] === 2) {
             $keyPair = SodiumCompat::crypto_box_keypair();

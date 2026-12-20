@@ -22,7 +22,7 @@ class HysteriaController extends Controller
             'port' => 'required',
             'server_port' => 'required',
             'tags' => 'nullable|array',
-            'rate' => 'required|numeric',
+            'rate' => 'required|numeric|decimal:0,2|between:0,99999999.99',
             'up_mbps' => 'nullable|numeric',
             'down_mbps' => 'nullable|numeric',
             'obfs' => 'nullable',
@@ -30,6 +30,7 @@ class HysteriaController extends Controller
             'server_name' => 'nullable',
             'insecure' => 'required|in:0,1'
         ]);
+        $params['rate'] = $request->float('rate');
 
         if (!isset($params['up_mbps'])) {
             $params['up_mbps'] = 0;

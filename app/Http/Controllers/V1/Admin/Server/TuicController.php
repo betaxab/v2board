@@ -20,7 +20,7 @@ class TuicController extends Controller
             'port' => 'required',
             'server_port' => 'required',
             'tags' => 'nullable|array',
-            'rate' => 'required|numeric',
+            'rate' => 'required|numeric|decimal:0,2|between:0,99999999.99',
             'server_name' => 'nullable',
             'insecure' => 'required|in:0,1',
             'disable_sni' => 'required|in:0,1',
@@ -28,6 +28,7 @@ class TuicController extends Controller
             'zero_rtt_handshake' => 'required|in:0,1',
             'congestion_control' => 'nullable'
         ]);
+        $params['rate'] = $request->float('rate');
 
         if ($request->input('id')) {
             $server = ServerTuic::find($request->input('id'));

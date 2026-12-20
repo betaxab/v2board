@@ -106422,7 +106422,7 @@
                 }
             }
             save() {
-                e = JSON.parse(JSON.stringify(this.state.server));
+                var e = JSON.parse(JSON.stringify(this.state.server));
                 e.network_settings = e.network_settings ? ("string" === typeof e.network_settings ? JSON.parse(e.network_settings) : e.network_settings) : null;
                 delete e.install_command;
                 this.props.dispatch({
@@ -106674,6 +106674,18 @@
                     value: e.rate,
                     onChange: e=>this.formChange("rate", e.target.value)
                 }))), y.a.createElement("div", {
+                    className: "form-group"
+                },
+                y.a.createElement("label", {
+                    htmlFor: "v2node-traffic-name"
+                }, "\u6d41\u91cf\u663e\u793a\u540d\u79f0"), y.a.createElement(s["a"], {
+                    id: "v2node-traffic-name",
+                    placeholder: "\ud83c\udded\ud83c\uddf0 \u9999\u6e2f 01",
+                    value: e.node_name || "",
+                    onChange: e=>this.formChange("node_name", e.target.value)
+                }), y.a.createElement("small", {
+                    className: "form-text text-muted"
+                }, "\u586b\u5199\u7528\u6237\u5728\u6d41\u91cf\u660e\u7ec6\u4e2d\u770b\u5230\u7684\u7ebf\u8def\u540d\u79f0\u3002\u591a\u6761\u7ebf\u8def\u5171\u7528\u540c\u4e00\u8282\u70b9\u65f6\uff0c\u8bf7\u5728\u8d1f\u8d23\u4e0a\u62a5\u7684\u8282\u70b9\u586b\u5199\u3002")), y.a.createElement("div", {
                     className: "form-group"
                 },
                 y.a.createElement("label", null, "\u8282\u70b9\u6807\u7b7e"), y.a.createElement(N["a"], {
