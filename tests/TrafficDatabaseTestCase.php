@@ -1,0 +1,65 @@
+<?php
+
+namespace Tests;
+
+use Illuminate\Support\Facades\DB;
+
+abstract class TrafficDatabaseTestCase extends TestCase
+{
+    /** 原始 SQL 不受表前缀保护，每个用例只在新建的随机库内运行。 */
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $url = env('TEST_MYSQL_URL');
+        if (!$url) {
+            $this->markTestSkipped('Set TEST_MYSQL_URL to run MySQL traffic tests.');
+        }
+
+        config(['database.connections.traffic_admin' => ['url' => $url, 'strict' => true]]);
+        $admin = DB::connection('traffic_admin');
+        $database = 'traffic_test_' . bin2hex(random_bytes(8));
+        $schema = $admin->getSchemaBuilder();
+        $schema->createDatabase($database);
+        $this->beforeApplicationDestroyed(function () use ($schema, $database) {
+            DB::purge('traffic');
+            $schema->dropDatabaseIfExists($database);
+        });
+
+        $config = $admin->getConfig();
+        unset($config['url']);
+        $config['database'] = $database;
+        config(['database.connections.traffic' => $config]);
+        DB::setDefaultConnection('traffic');
+        $this->assertSame($database, DB::scalar('SELECT DATABASE()'));
+    }
+
+    /** 在一次性数据库中按安装器的分句方式加载实际建表脚本。 */
+    protected function installSchema(): void
+    {
+        foreach (explode(';', file_get_contents(database_path('install.sql'))) as $statement) {
+            if (trim($statement) !== '') {
+                DB::statement($statement);
+            }
+        }
+    }
+
+    /** 构造同一用户同一天同倍率的历史汇总和两条真实节点明细。 */
+    protected function insertTraffic(): void
+    {
+        $day = today()->timestamp;
+        foreach ([0, 17, 23] as $id) {
+            DB::table('v2_stat_user')->insert([
+                'user_id' => 7,
+                'server_id' => $id,
+                'server_type' => $id ? 'v2node' : 'legacy',
+                'server_rate' => '1.00',
+                'u' => 10 + $id,
+                'd' => 100,
+                'record_type' => 'd',
+                'record_at' => $day,
+                'created_at' => $day,
+                'updated_at' => $day,
+            ]);
+        }
+    }
+}

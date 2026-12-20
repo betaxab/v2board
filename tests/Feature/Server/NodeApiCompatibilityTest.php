@@ -5,6 +5,8 @@ namespace Tests\Feature\Server;
 use App\Jobs\StatServerJob;
 use App\Jobs\StatUserJob;
 use App\Jobs\TrafficFetchJob;
+use App\Models\User;
+use App\Services\ServerService;
 use App\Utils\CacheKey;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Bus;
@@ -43,6 +45,7 @@ class NodeApiCompatibilityTest extends TestCase
             'id' => 1,
             'group_id' => '[7]',
             'name' => 'Test Node',
+            'node_name' => 'Traffic only',
             'host' => 'node.example.test',
             'listen_ip' => '0.0.0.0',
             'port' => '443',
@@ -71,8 +74,11 @@ class NodeApiCompatibilityTest extends TestCase
     /** 验证节点配置、ETag 和现有条件请求行为。 */
     public function testNodeConfiguration(): void
     {
+        $nodes = (new ServerService())->getAvailableV2node(User::findOrFail(1));
+        $this->assertArrayNotHasKey('node_name', $nodes[0]);
         $path = '/api/v2/server/config' . self::NODE_QUERY;
         $config = $this->get($path)->assertOk()
+            ->assertJsonMissingPath('node_name')
             ->assertJsonPath('server_port', 8443)
             ->assertJsonPath('protocol', 'shadowsocks')
             ->assertJsonPath('base_config.pull_interval', 60);
@@ -85,6 +91,7 @@ class NodeApiCompatibilityTest extends TestCase
 
         $legacyPath = '/api/v1/server/UniProxy/config' . self::NODE_QUERY;
         $legacy = $this->get($legacyPath)->assertOk()
+            ->assertJsonMissingPath('node_name')
             ->assertJsonPath('server_port', 8443);
         $this->get($legacyPath, ['If-None-Match' => $legacy->headers->get('ETag')])
             ->assertNoContent(304);
@@ -399,6 +406,7 @@ class NodeApiCompatibilityTest extends TestCase
 
         Schema::create('v2_server_v2node', function (Blueprint $table): void {
             $table->increments('id');
+            $table->string('node_name')->nullable();
             foreach (['group_id', 'route_id', 'name', 'host', 'listen_ip', 'port', 'protocol', 'cipher', 'network', 'obfs', 'rate'] as $column) {
                 $table->string($column)->nullable();
             }
