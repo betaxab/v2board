@@ -481,6 +481,29 @@ class ServerService
         return $routes;
     }
 
+    /** 返回允许用于节点统计筛选的类型。 */
+    public static function trafficTypes(): array
+    {
+        return array_keys(self::SERVER_MODELS);
+    }
+
+    /** 按类型批量读取管理员可见的节点名称，删除的节点保留统计键。 */
+    public static function adminTrafficNames(Collection $keys): array
+    {
+        $names = [];
+        foreach ($keys->groupBy('server_type') as $type => $group) {
+            if (!isset(self::SERVER_MODELS[$type])) {
+                continue;
+            }
+            $columns = $type === 'v2node' ? ['id', 'name', 'node_name'] : ['id', 'name'];
+            $ids = $group->pluck('server_id')->unique();
+            foreach (self::SERVER_MODELS[$type]::whereIn('id', $ids)->get($columns) as $node) {
+                $names[$type][$node->id] = $node->only($columns);
+            }
+        }
+        return $names;
+    }
+
     /** 按上报类型和节点 ID 批量解析当前用户可以看到的流量名称。 */
     public function getTrafficNames(User $user, Collection $records): array
     {

@@ -7,6 +7,9 @@ use App\Models\Stat;
 use App\Models\StatServer;
 use App\Models\StatUser;
 use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -25,6 +28,41 @@ class StatisticalService {
     public static function trafficRetentionStart(): int
     {
         return today()->subMonthsNoOverflow(2)->startOfDay()->timestamp;
+    }
+
+    /** 按应用时区校验自然日范围，结束时间为所选末日的次日零点。 */
+    public static function trafficRange(Request $request, bool $fullRetention): array
+    {
+        $request->validate(['range' => 'sometimes|required|string|in:7d,30d,custom']);
+        $range = $request->input('range', '30d');
+        $timezone = config('app.timezone');
+        $today = CarbonImmutable::today($timezone);
+        $end = $today->addDay();
+        $start = $end->subDays($range === '7d' ? 7 : 30);
+        $min = $fullRetention
+            ? self::trafficRetentionStart()
+            : $end->subDays(30)->timestamp;
+
+        if ($range === 'custom') {
+            $rules = ['bail', 'required', 'integer', "between:{$min},{$end->timestamp}"];
+            $values = $request->validate(['start_at' => $rules, 'end_at' => $rules]);
+            $start = CarbonImmutable::createFromTimestamp($values['start_at'], $timezone);
+            $end = CarbonImmutable::createFromTimestamp($values['end_at'], $timezone);
+            if (!$start->isMidnight() || !$end->isMidnight() || $start >= $end || $end > $start->addDays(30)) {
+                throw ValidationException::withMessages(['range' => 'Invalid traffic date range.']);
+            }
+        } elseif ($request->hasAny(['start_at', 'end_at'])) {
+            throw ValidationException::withMessages(['range' => 'Dates require a custom range.']);
+        }
+
+        return [
+            'range' => $range,
+            'timezone' => $timezone,
+            'start_at' => $start->timestamp,
+            'end_at' => $end->timestamp,
+            'min_at' => $min,
+            'today_at' => $today->timestamp,
+        ];
     }
 
     public function setStartAt($timestamp) {

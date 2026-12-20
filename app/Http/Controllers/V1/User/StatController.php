@@ -10,8 +10,6 @@ use App\Services\PlanService;
 use App\Services\ServerService;
 use App\Services\StatisticalService;
 use Illuminate\Http\Request;
-use Carbon\CarbonImmutable;
-use Illuminate\Validation\ValidationException;
 
 class StatController extends Controller
 {
@@ -23,7 +21,7 @@ class StatController extends Controller
         ]);
         abort_unless($user, 403);
 
-        $meta = $this->trafficRange($request, $user);
+        $meta = StatisticalService::trafficRange($request, $this->hasMonthlyReset($user));
         $records = StatUser::where('user_id', $user->id)
             ->where('record_at', '>=', $meta['start_at'])
             ->where('record_at', '<', $meta['end_at'])
@@ -58,40 +56,5 @@ class StatController extends Controller
 
         $method = $plan->reset_traffic_method ?? config('v2board.reset_traffic_method', 0);
         return in_array($method, [0, 1, '0', '1'], true);
-    }
-
-    /** 按应用时区校验自然日范围，结束时间为所选末日的次日零点。 */
-    private function trafficRange(Request $request, User $user): array
-    {
-        $request->validate(['range' => 'sometimes|required|string|in:7d,30d,custom']);
-        $range = $request->input('range', '30d');
-        $timezone = config('app.timezone');
-        $today = CarbonImmutable::today($timezone);
-        $end = $today->addDay();
-        $start = $end->subDays($range === '7d' ? 7 : 30);
-        $min = $this->hasMonthlyReset($user)
-            ? StatisticalService::trafficRetentionStart()
-            : $end->subDays(30)->timestamp;
-
-        if ($range === 'custom') {
-            $rules = ['bail', 'required', 'integer', "between:{$min},{$end->timestamp}"];
-            $values = $request->validate(['start_at' => $rules, 'end_at' => $rules]);
-            $start = CarbonImmutable::createFromTimestamp($values['start_at'], $timezone);
-            $end = CarbonImmutable::createFromTimestamp($values['end_at'], $timezone);
-            if (!$start->isMidnight() || !$end->isMidnight() || $start >= $end || $end > $start->addDays(30)) {
-                throw ValidationException::withMessages(['range' => 'Invalid traffic date range.']);
-            }
-        } elseif ($request->hasAny(['start_at', 'end_at'])) {
-            throw ValidationException::withMessages(['range' => 'Dates require a custom range.']);
-        }
-
-        return [
-            'range' => $range,
-            'timezone' => $timezone,
-            'start_at' => $start->timestamp,
-            'end_at' => $end->timestamp,
-            'min_at' => $min,
-            'today_at' => $today->timestamp,
-        ];
     }
 }
