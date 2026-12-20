@@ -15,6 +15,7 @@ use App\Models\ServerTuic;
 use App\Models\ServerAnytls;
 use App\Utils\CacheKey;
 use App\Utils\Helper;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
 class ServerService
@@ -478,6 +479,74 @@ class ServerService
             if (is_array($array)) $routes[$k]['match'] = $array;
         }
         return $routes;
+    }
+
+    /** 按上报类型和节点 ID 批量解析当前用户可以看到的流量名称。 */
+    public function getTrafficNames(User $user, Collection $records): array
+    {
+        $names = ['legacy' => [0 => ['server_name' => '历史汇总', 'name_kind' => 'legacy']]];
+        if (!$user->group_id || in_array((int)$user->verification_status, [3, 4], true)
+            || !(new UserService())->isAvailable($user)) {
+            return $names;
+        }
+
+        $ids = [];
+        foreach ($records as $row) {
+            if ($row->server_id > 0 && isset(self::SERVER_MODELS[$row->server_type])) {
+                $ids[$row->server_type][$row->server_id] = true;
+            }
+        }
+
+        foreach ($ids as $type => $requested) {
+            $columns = ['id', 'parent_id', 'name', 'show', 'group_id'];
+            if ($type === 'v2node') {
+                $columns[] = 'node_name';
+            }
+            $nodeIds = array_keys($requested);
+            $nodes = self::SERVER_MODELS[$type]::whereIn('id', $nodeIds)
+                ->orWhereIn('parent_id', $nodeIds)
+                ->get($columns)
+                ->keyBy('id');
+
+            $visible = $nodes->filter(function ($node) use ($user) {
+                $groups = $node->group_id;
+                return (int)$node->show === 1 && is_array($groups)
+                    && (in_array($user->group_id, $groups, true) || in_array((string)$user->group_id, $groups, true));
+            });
+            $children = $visible->groupBy('parent_id');
+            foreach ($nodeIds as $id) {
+                if (!$nodes->has($id) || (!$visible->has($id) && !$children->has($id))) {
+                    continue;
+                }
+                $names[$type][$id] = $this->trafficName(
+                    $nodes[$id], $visible->has($id), $children->get($id, collect())
+                );
+            }
+        }
+
+        return $names;
+    }
+
+    /** 已确认至少有一条可见线路时，优先使用上报节点的公开名。 */
+    private function trafficName($node, bool $selfVisible, Collection $children): array
+    {
+        $name = trim($node->name);
+        $publicName = trim($node->node_name ?? '');
+        if ($publicName !== '' && ($selfVisible || $publicName !== $name)) {
+            return ['server_name' => $publicName, 'name_kind' => 'named'];
+        }
+        if ($selfVisible && $name !== '') {
+            return ['server_name' => $name, 'name_kind' => 'named'];
+        }
+        if ($children->count() > 1) {
+            return ['server_name' => '共享线路', 'name_kind' => 'shared'];
+        }
+
+        $childName = trim($children->first()->name ?? '');
+        if ($childName !== '' && $childName !== $name) {
+            return ['server_name' => $childName, 'name_kind' => 'named'];
+        }
+        return ['server_name' => '其他线路', 'name_kind' => 'other'];
     }
 
     /** 按已支持的节点类型查找上报节点。 */
