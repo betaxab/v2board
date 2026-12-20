@@ -21194,6 +21194,13 @@
                             className: "nav-main-link-icon si si-layers"
                         })
                     }, {
+                        title: "\u8282\u70b9\u6d41\u91cf\u8bb0\u5f55",
+                        type: "item",
+                        href: "/server/traffic",
+                        icon: o.a.createElement("i", {
+                            className: "nav-main-link-icon si si-chart"
+                        })
+                    }, {
                         title: "\u6743\u9650\u7ec4\u7ba1\u7406",
                         type: "item",
                         href: "/server/group",
@@ -45198,567 +45205,424 @@
     },
     X0q5: function(e, t, n) {
         "use strict";
-        n.d(t, "a", function() {
-            return v
-        });
-        n("2qtc");
-        var r = n("kLXV")
-          , i = (n("g9YV"),
-        n("wCAj"))
-          , o = n("p0pE")
-          , a = n.n(o)
-          , s = n("1l/V")
-          , l = n.n(s)
-          , c = n("q1tI")
-          , u = n.n(c)
-          , h = n("t3Un")
-          , f = n("wd/R")
-          , d = n.n(f)
-          , p = n("yWgo")
-          , m = n("v32e");
-        function g() {
-            g = function() {
-                return e
-            }
-            ;
-            var e = {}
-              , t = Object.prototype
-              , n = t.hasOwnProperty
-              , r = Object.defineProperty || function(e, t, n) {
-                e[t] = n.value
-            }
-              , i = "function" == typeof Symbol ? Symbol : {}
-              , o = i.iterator || "@@iterator"
-              , a = i.asyncIterator || "@@asyncIterator"
-              , s = i.toStringTag || "@@toStringTag";
-            function l(e, t, n) {
-                return Object.defineProperty(e, t, {
-                    value: n,
-                    enumerable: !0,
-                    configurable: !0,
-                    writable: !0
-                }),
-                e[t]
-            }
-            try {
-                l({}, "")
-            } catch (e) {
-                l = function(e, t, n) {
-                    return e[t] = n
-                }
-            }
-            function c(e, t, n, i) {
-                var o = t && t.prototype instanceof f ? t : f
-                  , a = Object.create(o.prototype)
-                  , s = new C(i || []);
-                return r(a, "_invoke", {
-                    value: _(e, n, s)
-                }),
-                a
-            }
-            function u(e, t, n) {
-                try {
-                    return {
-                        type: "normal",
-                        arg: e.call(t, n)
-                    }
-                } catch (e) {
-                    return {
-                        type: "throw",
-                        arg: e
-                    }
-                }
-            }
-            e.wrap = c;
-            var h = {};
-            function f() {}
-            function d() {}
-            function p() {}
-            var m = {};
-            l(m, o, function() {
-                return this
-            });
-            var v = Object.getPrototypeOf
-              , y = v && v(v(O([])));
-            y && y !== t && n.call(y, o) && (m = y);
-            var b = p.prototype = f.prototype = Object.create(m);
-            function w(e) {
-                ["next", "throw", "return"].forEach(function(t) {
-                    l(e, t, function(e) {
-                        return this._invoke(t, e)
-                    })
-                })
-            }
-            function x(e, t) {
-                function i(r, o, a, s) {
-                    var l = u(e[r], e, o);
-                    if ("throw" !== l.type) {
-                        var c = l.arg
-                          , h = c.value;
-                        return h && "object" == typeof h && n.call(h, "__await") ? t.resolve(h.__await).then(function(e) {
-                            i("next", e, a, s)
-                        }, function(e) {
-                            i("throw", e, a, s)
-                        }) : t.resolve(h).then(function(e) {
-                            c.value = e,
-                            a(c)
-                        }, function(e) {
-                            return i("throw", e, a, s)
-                        })
-                    }
-                    s(l.arg)
-                }
-                var o;
-                r(this, "_invoke", {
-                    value: function(e, n) {
-                        function r() {
-                            return new t(function(t, r) {
-                                i(e, n, t, r)
-                            }
-                            )
-                        }
-                        return o = o ? o.then(r, r) : r()
-                    }
-                })
-            }
-            function _(e, t, n) {
-                var r = "suspendedStart";
-                return function(i, o) {
-                    if ("executing" === r)
-                        throw new Error("Generator is already running");
-                    if ("completed" === r) {
-                        if ("throw" === i)
-                            throw o;
-                        return T()
-                    }
-                    for (n.method = i,
-                    n.arg = o; ; ) {
-                        var a = n.delegate;
-                        if (a) {
-                            var s = E(a, n);
-                            if (s) {
-                                if (s === h)
-                                    continue;
-                                return s
-                            }
-                        }
-                        if ("next" === n.method)
-                            n.sent = n._sent = n.arg;
-                        else if ("throw" === n.method) {
-                            if ("suspendedStart" === r)
-                                throw r = "completed",
-                                n.arg;
-                            n.dispatchException(n.arg)
-                        } else
-                            "return" === n.method && n.abrupt("return", n.arg);
-                        r = "executing";
-                        var l = u(e, t, n);
-                        if ("normal" === l.type) {
-                            if (r = n.done ? "completed" : "suspendedYield",
-                            l.arg === h)
-                                continue;
-                            return {
-                                value: l.arg,
-                                done: n.done
-                            }
-                        }
-                        "throw" === l.type && (r = "completed",
-                        n.method = "throw",
-                        n.arg = l.arg)
-                    }
-                }
-            }
-            function E(e, t) {
-                var n = t.method
-                  , r = e.iterator[n];
-                if (void 0 === r)
-                    return t.delegate = null,
-                    "throw" === n && e.iterator.return && (t.method = "return",
-                    t.arg = void 0,
-                    E(e, t),
-                    "throw" === t.method) || "return" !== n && (t.method = "throw",
-                    t.arg = new TypeError("The iterator does not provide a '" + n + "' method")),
-                    h;
-                var i = u(r, e.iterator, t.arg);
-                if ("throw" === i.type)
-                    return t.method = "throw",
-                    t.arg = i.arg,
-                    t.delegate = null,
-                    h;
-                var o = i.arg;
-                return o ? o.done ? (t[e.resultName] = o.value,
-                t.next = e.nextLoc,
-                "return" !== t.method && (t.method = "next",
-                t.arg = void 0),
-                t.delegate = null,
-                h) : o : (t.method = "throw",
-                t.arg = new TypeError("iterator result is not an object"),
-                t.delegate = null,
-                h)
-            }
-            function S(e) {
-                var t = {
-                    tryLoc: e[0]
-                };
-                1 in e && (t.catchLoc = e[1]),
-                2 in e && (t.finallyLoc = e[2],
-                t.afterLoc = e[3]),
-                this.tryEntries.push(t)
-            }
-            function k(e) {
-                var t = e.completion || {};
-                t.type = "normal",
-                delete t.arg,
-                e.completion = t
-            }
-            function C(e) {
-                this.tryEntries = [{
-                    tryLoc: "root"
-                }],
-                e.forEach(S, this),
-                this.reset(!0)
-            }
-            function O(e) {
-                if (e) {
-                    var t = e[o];
-                    if (t)
-                        return t.call(e);
-                    if ("function" == typeof e.next)
-                        return e;
-                    if (!isNaN(e.length)) {
-                        var r = -1
-                          , i = function t() {
-                            for (; ++r < e.length; )
-                                if (n.call(e, r))
-                                    return t.value = e[r],
-                                    t.done = !1,
-                                    t;
-                            return t.value = void 0,
-                            t.done = !0,
-                            t
-                        };
-                        return i.next = i
-                    }
-                }
-                return {
-                    next: T
-                }
-            }
-            function T() {
-                return {
-                    value: void 0,
-                    done: !0
-                }
-            }
-            return d.prototype = p,
-            r(b, "constructor", {
-                value: p,
-                configurable: !0
-            }),
-            r(p, "constructor", {
-                value: d,
-                configurable: !0
-            }),
-            d.displayName = l(p, s, "GeneratorFunction"),
-            e.isGeneratorFunction = function(e) {
-                var t = "function" == typeof e && e.constructor;
-                return !!t && (t === d || "GeneratorFunction" === (t.displayName || t.name))
-            }
-            ,
-            e.mark = function(e) {
-                return Object.setPrototypeOf ? Object.setPrototypeOf(e, p) : (e.__proto__ = p,
-                l(e, s, "GeneratorFunction")),
-                e.prototype = Object.create(b),
-                e
-            }
-            ,
-            e.awrap = function(e) {
-                return {
-                    __await: e
-                }
-            }
-            ,
-            w(x.prototype),
-            l(x.prototype, a, function() {
-                return this
-            }),
-            e.AsyncIterator = x,
-            e.async = function(t, n, r, i, o) {
-                void 0 === o && (o = Promise);
-                var a = new x(c(t, n, r, i),o);
-                return e.isGeneratorFunction(n) ? a : a.next().then(function(e) {
-                    return e.done ? e.value : a.next()
-                })
-            }
-            ,
-            w(b),
-            l(b, s, "Generator"),
-            l(b, o, function() {
-                return this
-            }),
-            l(b, "toString", function() {
-                return "[object Generator]"
-            }),
-            e.keys = function(e) {
-                var t = Object(e)
-                  , n = [];
-                for (var r in t)
-                    n.push(r);
-                return n.reverse(),
-                function e() {
-                    for (; n.length; ) {
-                        var r = n.pop();
-                        if (r in t)
-                            return e.value = r,
-                            e.done = !1,
-                            e
-                    }
-                    return e.done = !0,
-                    e
-                }
-            }
-            ,
-            e.values = O,
-            C.prototype = {
-                constructor: C,
-                reset: function(e) {
-                    if (this.prev = 0,
-                    this.next = 0,
-                    this.sent = this._sent = void 0,
-                    this.done = !1,
-                    this.delegate = null,
-                    this.method = "next",
-                    this.arg = void 0,
-                    this.tryEntries.forEach(k),
-                    !e)
-                        for (var t in this)
-                            "t" === t.charAt(0) && n.call(this, t) && !isNaN(+t.slice(1)) && (this[t] = void 0)
-                },
-                stop: function() {
-                    this.done = !0;
-                    var e = this.tryEntries[0].completion;
-                    if ("throw" === e.type)
-                        throw e.arg;
-                    return this.rval
-                },
-                dispatchException: function(e) {
-                    if (this.done)
-                        throw e;
-                    var t = this;
-                    function r(n, r) {
-                        return a.type = "throw",
-                        a.arg = e,
-                        t.next = n,
-                        r && (t.method = "next",
-                        t.arg = void 0),
-                        !!r
-                    }
-                    for (var i = this.tryEntries.length - 1; i >= 0; --i) {
-                        var o = this.tryEntries[i]
-                          , a = o.completion;
-                        if ("root" === o.tryLoc)
-                            return r("end");
-                        if (o.tryLoc <= this.prev) {
-                            var s = n.call(o, "catchLoc")
-                              , l = n.call(o, "finallyLoc");
-                            if (s && l) {
-                                if (this.prev < o.catchLoc)
-                                    return r(o.catchLoc, !0);
-                                if (this.prev < o.finallyLoc)
-                                    return r(o.finallyLoc)
-                            } else if (s) {
-                                if (this.prev < o.catchLoc)
-                                    return r(o.catchLoc, !0)
-                            } else {
-                                if (!l)
-                                    throw new Error("try statement without catch or finally");
-                                if (this.prev < o.finallyLoc)
-                                    return r(o.finallyLoc)
-                            }
-                        }
-                    }
-                },
-                abrupt: function(e, t) {
-                    for (var r = this.tryEntries.length - 1; r >= 0; --r) {
-                        var i = this.tryEntries[r];
-                        if (i.tryLoc <= this.prev && n.call(i, "finallyLoc") && this.prev < i.finallyLoc) {
-                            var o = i;
-                            break
-                        }
-                    }
-                    o && ("break" === e || "continue" === e) && o.tryLoc <= t && t <= o.finallyLoc && (o = null);
-                    var a = o ? o.completion : {};
-                    return a.type = e,
-                    a.arg = t,
-                    o ? (this.method = "next",
-                    this.next = o.finallyLoc,
-                    h) : this.complete(a)
-                },
-                complete: function(e, t) {
-                    if ("throw" === e.type)
-                        throw e.arg;
-                    return "break" === e.type || "continue" === e.type ? this.next = e.arg : "return" === e.type ? (this.rval = this.arg = e.arg,
-                    this.method = "return",
-                    this.next = "end") : "normal" === e.type && t && (this.next = t),
-                    h
-                },
-                finish: function(e) {
-                    for (var t = this.tryEntries.length - 1; t >= 0; --t) {
-                        var n = this.tryEntries[t];
-                        if (n.finallyLoc === e)
-                            return this.complete(n.completion, n.afterLoc),
-                            k(n),
-                            h
-                    }
-                },
-                catch: function(e) {
-                    for (var t = this.tryEntries.length - 1; t >= 0; --t) {
-                        var n = this.tryEntries[t];
-                        if (n.tryLoc === e) {
-                            var r = n.completion;
-                            if ("throw" === r.type) {
-                                var i = r.arg;
-                                k(n)
-                            }
-                            return i
-                        }
-                    }
-                    throw new Error("illegal catch attempt")
-                },
-                delegateYield: function(e, t, n) {
-                    return this.delegate = {
-                        iterator: O(e),
-                        resultName: t,
-                        nextLoc: n
-                    },
-                    "next" === this.method && (this.arg = void 0),
-                    h
-                }
-            },
-            e
+        n.r(t);
+        const React = n("q1tI"), h = React.createElement;
+        const Layout = n("Bl7J").a, history = n("RFCh").default, get = n("t3Un").a;
+        const Table = (n("g9YV"), n("wCAj").a), Select = (n("OaEy"), n("2fM7").a);
+        const path = "/server/traffic";
+        const ranges = {"7d": "\u8fd1 7 \u5929", "30d": "\u8fd1 30 \u5929", custom: "\u81ea\u5b9a\u4e49"};
+        const titles = {overview: "\u8282\u70b9\u6982\u89c8", user_rank: "\u7528\u6237\u6392\u884c", node_rank: "\u8282\u70b9\u6392\u884c", detail: "\u6bcf\u65e5\u660e\u7ec6"};
+        const types = ["v2node", "vmess", "shadowsocks", "trojan", "tuic", "hysteria", "vless", "anytls"];
+        const amounts = {u: "\u5b9e\u9645\u4e0a\u884c", d: "\u5b9e\u9645\u4e0b\u884c", actual_total: "\u5b9e\u9645\u5408\u8ba1", billed_total: "\u8ba1\u8d39\u5408\u8ba1"};
+        const limits = {actual_min_gib: "\u5b9e\u9645\u5408\u8ba1 \u2265", actual_max_gib: "\u5b9e\u9645\u5408\u8ba1 \u2264",
+            billed_min_gib: "\u8ba1\u8d39\u5408\u8ba1 \u2265", billed_max_gib: "\u8ba1\u8d39\u5408\u8ba1 \u2264"};
+        const keys = ["range", "start_at", "end_at", "user_id", "email", "server_type", "server_id",
+            "view", "sort", "direction", "current", "pageSize", "server_rate", ...Object.keys(limits)];
+        const row = {display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8};
+        const field = {width: 195, maxWidth: "100%"};
+        const nodeKey = node => node.server_type + ":" + node.server_id;
+        const userLabel = user => user.email ? "#" + user.user_id + " \u00b7 " + user.email : "\u5df2\u5220\u9664\u7528\u6237 #" + user.user_id;
+        const nodeLabel = node => (node.name || "\u5df2\u5220\u9664\u8282\u70b9") + " \u00b7 " + node.server_type + " #" + node.server_id +
+            (node.node_name ? " \u00b7 " + node.node_name : "");
+        const present = value => value != null && value !== "";
+        const clean = query => Object.fromEntries(keys.filter(k => present(query[k])).map(k => [k, String(query[k])]));
+        const scope = q => [q.range || "30d", q.start_at, q.end_at, q.user_id, q.email].join("/");
+        const dates = q => ({range: q.range, start_at: q.start_at, end_at: q.end_at});
+
+        let userList;
+        t.remember = function({filter, sort, pagination}) {
+            userList = history.location.pathname === path ? {filter, sort, pagination} : null
+        };
+        t.restore = function() {
+            const state = history.action === "POP" && userList;
+            userList = null;
+            return state
+        };
+        t.a = function TrafficLink({userId, children}) {
+            if (!/^[1-9]\d*$/.test(userId)) return null;
+            const href = "#" + path + "?user_id=" + userId;
+            const props = {href, "aria-label": "TA\u7684\u6d41\u91cf\u8bb0\u5f55"};
+            return children.type === "a" ? React.cloneElement(children, props) : h("a", props, children)
+        };
+
+        function addDays(date, count) {
+            const day = new Date(date + "T00:00:00Z");
+            day.setUTCDate(day.getUTCDate() + count);
+            return day.toISOString().slice(0, 10)
         }
-        class v extends u.a.Component {
-            constructor(e) {
-                super(e),
-                this.state = {
-                    visible: !1,
-                    records: [],
-                    loading: !1,
-                    pagination: {
-                        page: 1,
-                        pageSize: 10,
-                        total: 0
+
+        function calendar(timeZone) {
+            const formatter = new Intl.DateTimeFormat("en-CA", {
+                timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+                hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit"
+            });
+            function localTime(seconds) {
+                const parts = {};
+                formatter.formatToParts(seconds * 1000).forEach(p => parts[p.type] = p.value);
+                return parts.year + "-" + parts.month + "-" + parts.day + "T" +
+                    parts.hour + ":" + parts.minute + ":" + parts.second
+            }
+            function midnight(date) {
+                const target = date + "T00:00:00";
+                const utc = Date.parse(target + "Z") / 1000;
+                let seconds = utc;
+                for (let i = 0; i < 3; i++) {
+                    const local = localTime(seconds);
+                    if (local === target) return seconds;
+                    seconds += utc - Date.parse(local + "Z") / 1000
+                }
+                return null
+            }
+            return {day: seconds => localTime(seconds).slice(0, 10), midnight}
+        }
+
+        // All amounts are in hundredths of a byte until the final display rounding.
+        function formatBytes(amount) {
+            const units = ["B", "KiB", "MiB", "GiB"];
+            let unit = 0, scale = BigInt(1);
+            while (unit < units.length - 1 && amount >= scale * BigInt(102400)) {
+                scale *= BigInt(1024);
+                unit++
+            }
+            const rounded = (amount + scale / BigInt(2)) / scale;
+            const digits = String(rounded).padStart(3, "0");
+            const fraction = digits.slice(-2);
+            return digits.slice(0, -2) + (fraction === "00" ? "" : "." + fraction) + " " + units[unit]
+        }
+
+        function bytes(value) {
+            const [whole, fraction = ""] = value.split(".");
+            return formatBytes(BigInt(whole + fraction.padEnd(2, "0")))
+        }
+
+        function views(query) {
+            if (query.user_id || query.email) return query.server_id ? ["detail"] : ["detail", "node_rank"];
+            return query.server_id ? ["user_rank", "detail"] : ["overview"]
+        }
+
+        function button(label, onClick, active, props) {
+            return h("button", {type: "button", className: "btn btn-sm " + (active ? "btn-primary" : "btn-light"),
+                onClick, ...props}, label)
+        }
+
+        function nodeOptions(nodes, type, search) {
+            const term = search.trim().toLowerCase(), id = term.replace(/^#/, "");
+            const exact = [], matches = [];
+            nodes.forEach(node => {
+                if (type && node.server_type !== type) return;
+                if (String(node.server_id) === id) exact.push(node);
+                else if (nodeLabel(node).toLowerCase().includes(term)) matches.push(node)
+            });
+            return exact.concat(matches)
+        }
+
+        function draftFor(query) {
+            return {...query, range: query.range || "30d", user: query.user_id || query.email || ""}
+        }
+
+        function validate(draft) {
+            const errors = {};
+            if (draft.user && !/^[1-9]\d*$/.test(draft.user) && !/^[^@\s]+@[^@\s]+$/.test(draft.user))
+                errors.user = "\u8bf7\u8f93\u5165\u7528\u6237 ID \u6216\u5b8c\u6574\u90ae\u7bb1";
+            if (draft.server_id && !draft.server_type) errors.server_type = "\u8bf7\u9009\u62e9\u8282\u70b9\u7c7b\u578b";
+            for (const key of [...Object.keys(limits), "server_rate"]) {
+                const value = draft[key];
+                if (!present(value)) continue;
+                const valid = key === "server_rate" ? value.length <= 11 && /^0*\d{1,8}(\.\d{1,2})?$/.test(value)
+                    : /^\d{1,40}(\.\d{1,2})?$/.test(value);
+                if (!valid) errors[key] = "\u8bf7\u8f93\u5165\u975e\u8d1f\u6570\uff0c\u6700\u591a\u4e24\u4f4d\u5c0f\u6570"
+            }
+            const cents = value => BigInt(value.split(".")[0] + (value.split(".")[1] || "").padEnd(2, "0"));
+            for (const type of ["actual", "billed"]) {
+                const min = type + "_min_gib", max = type + "_max_gib";
+                if (!errors[min] && !errors[max] && present(draft[min]) && present(draft[max]) &&
+                    cents(draft[min]) > cents(draft[max])) errors[max] = "\u6700\u5c0f\u503c\u4e0d\u80fd\u5927\u4e8e\u6700\u5927\u503c"
+            }
+            return errors
+        }
+
+        t.default = class TrafficPage extends React.Component {
+            constructor(props) {
+                super(props);
+                this.sequence = 0;
+                this.state = {draft: draftFor({}), query: {}, nodes: [], search: "", errors: {}, expanded: false}
+            }
+
+            componentDidMount() {
+                this.restore();
+                this.unlisten = history.listen(location => {
+                    if (location.pathname === path && location.search !== this.search) this.restore()
+                })
+            }
+
+            componentWillUnmount() {
+                this.sequence++;
+                clearTimeout(this.timer);
+                this.unlisten();
+                if (history.location.pathname !== "/user") userList = null
+            }
+
+            restore() {
+                this.search = history.location.search;
+                const params = new URLSearchParams(this.search);
+                const query = Object.fromEntries(keys.filter(k => params.has(k)).map(k => [k, params.get(k)]));
+                this.setState({draft: draftFor(query), search: ""});
+                this.load(query, "replace")
+            }
+
+            async load(query, mode = "push", notice = "") {
+                const seq = ++this.sequence;
+                this.requested = query;
+                clearTimeout(this.timer);
+                this.retry = () => this.load(query, mode, notice);
+                const refresh = this.nodeScope !== scope(query);
+                if (refresh) this.nodeScope = null;
+                this.setState({loading: true, result: null, errors: {}, failed: false, wait: false, notice,
+                    ...(refresh ? {nodes: []} : {})});
+                try {
+                    const fetchPage = q => get("/" + window.settings.secure_path + "/stat/getNodeTraffic", q, {inlineErrors: true});
+                    let result = await fetchPage(refresh ? {...query, include_nodes: 1} : query);
+                    if (seq !== this.sequence) return;
+                    const nodes = result.nodes || this.state.nodes;
+                    if (result.code === 200 && result.total && !result.data.length && result.meta.current > 1) {
+                        query = {...query, current: Math.ceil(result.total / result.meta.pageSize)};
+                        result = await fetchPage(query);
+                        if (seq !== this.sequence) return
                     }
+                    if (result.code === 422 && result.errors) {
+                        return this.setState({loading: false, errors: result.errors, expanded: true})
+                    }
+                    if (result.code !== 200 || !result.meta) {
+                        const delay = result.code === 503 && Number(result.retryAfter);
+                        if (delay > 0) this.timer = setTimeout(() => this.setState({wait: false}), delay * 1000);
+                        return this.setState({loading: false, failed: true, wait: delay > 0})
+                    }
+                    const meta = result.meta, clock = calendar(meta.timezone);
+                    const applied = clean({...query, email: null, user_id: meta.user && meta.user.user_id,
+                        range: meta.range, view: result.view, sort: meta.sort, direction: meta.direction,
+                        pageSize: meta.pageSize, current: meta.current});
+                    const draft = {...draftFor(applied), start: clock.day(meta.start_at), end: clock.day(meta.end_at - 1)};
+                    this.clock = clock;
+                    this.nodeScope = scope(applied);
+                    this.setState({result, meta, nodes, query: applied, draft, loading: false, search: ""});
+                    const search = "?" + new URLSearchParams(applied);
+                    if (search !== this.search) {
+                        this.search = search;
+                        history[mode](path + search)
+                    }
+                } catch (error) {
+                    if (seq === this.sequence) this.setState({loading: false, failed: true})
                 }
             }
-            show() {
-                this.setState({
-                    visible: !0
-                }),
-                this.getStatUser()
+
+            edit(values) {
+                this.setState(state => ({draft: {...state.draft, ...values}, errors: {}}))
             }
-            getStatUser() {
-                var e = this
-                  , t = this.state.pagination;
-                this.setState({
-                    loading: !0
-                }, l()(g().mark(function n() {
-                    var r;
-                    return g().wrap(function(n) {
-                        while (1)
-                            switch (n.prev = n.next) {
-                            case 0:
-                                return n.next = 2,
-                                Object(h["a"])("/" + window.settings.secure_path + "/stat/getStatUser", a()({
-                                    user_id: e.props.userId
-                                }, t));
-                            case 2:
-                                if (r = n.sent,
-                                e.setState({
-                                    loading: !1
-                                }),
-                                200 === r.code) {
-                                    n.next = 6;
-                                    break
-                                }
-                                return n.abrupt("return");
-                            case 6:
-                                t.total = r.total,
-                                e.setState({
-                                    records: r.data,
-                                    pagination: t
-                                });
-                            case 8:
-                            case "end":
-                                return n.stop()
-                            }
-                    }, n)
-                })))
-            }
-            render() {
-                var e = this.state
-                  , t = e.visible
-                  , n = e.records
-                  , o = e.pagination
-                  , s = e.loading
-                  , l = [{
-                    title: "\u65e5\u671f",
-                    dataIndex: "record_at",
-                    key: "record_at",
-                    render: e=>d()(1e3 * e).format("YYYY-MM-DD")
-                }, {
-                    title: "\u4e0a\u884c",
-                    dataIndex: "u",
-                    key: "d",
-                    align: "right",
-                    render: e=>Object(p["b"])(e)
-                }, {
-                    title: "\u4e0b\u884c",
-                    dataIndex: "d",
-                    key: "d",
-                    align: "right",
-                    render: e=>Object(p["b"])(e)
-                }, {
-                    title: "\u500d\u7387",
-                    dataIndex: "server_rate",
-                    key: "server_rate",
-                    align: "right"
-                }];
-                return u.a.createElement(u.a.Fragment, null, u.a.cloneElement(this.props.children, {
-                    onClick: ()=>this.show()
-                }), u.a.createElement(r["a"], {
-                    width: "100%",
-                    style: {
-                        maxWidth: 1e3,
-                        padding: "0 10px",
-                        top: 20
-                    },
-                    onCancel: ()=>this.setState({
-                        visible: !1
-                    }),
-                    bodyStyle: {
-                        padding: 0
-                    },
-                    footer: !1,
-                    visible: t,
-                    title: "\u6d41\u91cf\u8bb0\u5f55"
-                }, u.a.createElement(m["a"], {
-                    loading: s
-                }, u.a.createElement(i["a"], {
-                    pagination: a()({}, o, {
-                        size: "small"
-                    }),
-                    columns: l,
-                    dataSource: n,
-                    onChange: e=>{
-                        this.setState({
-                            pagination: e
-                        }, ()=>{
-                            this.getStatUser()
-                        }
-                        )
+
+            submit() {
+                const {query, search, meta} = this.state;
+                const draft = {...this.state.draft, user: this.state.draft.user.trim()};
+                const errors = validate(draft);
+                if (search.trim()) errors.server_id = "\u8bf7\u9009\u62e9\u5339\u914d\u7684\u8282\u70b9\u6216\u6e05\u9664\u8f93\u5165";
+                const numeric = /^\d+$/.test(draft.user);
+                const next = clean({...draft, current: 1, user_id: numeric ? draft.user : null, email: numeric ? null : draft.user,
+                    start_at: null, end_at: null});
+                if (next.range === "custom") {
+                    const {start, end} = draft;
+                    if (!meta || !start || !end || start > end || end > addDays(start, 29) ||
+                        start < this.clock.day(meta.min_at) || end > this.clock.day(meta.today_at)) {
+                        errors.range = "\u8bf7\u9009\u62e9\u8fde\u7eed\u7684 1 \u81f3 30 \u5929"
+                    } else {
+                        next.start_at = this.clock.midnight(start);
+                        next.end_at = this.clock.midnight(addDays(end, 1));
+                        if (!next.start_at || !next.end_at) errors.range = "\u6240\u9009\u65e5\u671f\u6ca1\u6709\u6709\u6548\u7684\u96f6\u70b9"
                     }
-                }))))
+                }
+                if (Object.keys(errors).length) return this.setState({errors, expanded: true});
+                const changed = query.user_id !== next.user_id || next.email || query.server_id !== next.server_id ||
+                    (next.server_id && query.server_type !== next.server_type);
+                if (changed || !views(next).includes(query.view)) {
+                    next.view = views(next)[0];
+                    delete next.sort;
+                    delete next.direction
+                }
+                if (next.view === "overview") {
+                    delete next.server_rate;
+                    delete next.billed_min_gib;
+                    delete next.billed_max_gib
+                }
+                if (next.view !== query.view && Object.keys(limits).some(k => next[k] && next[k] === query[k])) {
+                    Object.keys(limits).forEach(k => delete next[k]);
+                    return this.load(next, "push", "\u5df2\u6e05\u9664\u6d41\u91cf\u8303\u56f4\uff0c\u6309\u5f53\u524d\u89c6\u56fe\u91cd\u65b0\u7edf\u8ba1\u3002")
+                }
+                this.load(next)
+            }
+
+            switchView(view, target = {}) {
+                const next = {...this.state.query, ...target, view, current: 1, sort: null, direction: null};
+                const cleared = Object.keys(limits).some(key => present(next[key]));
+                Object.keys(limits).forEach(key => delete next[key]);
+                const notice = view === "detail" ? "\u5df2\u6e05\u9664\u6392\u884c\u6d41\u91cf\u8303\u56f4\uff0c\u5c55\u793a\u7ec4\u6210\u8be5\u5408\u8ba1\u7684\u660e\u7ec6\u3002" : "\u5df2\u6e05\u9664\u6d41\u91cf\u8303\u56f4\uff0c\u6309\u5f53\u524d\u89c6\u56fe\u91cd\u65b0\u7edf\u8ba1\u3002";
+                this.load(clean(next), "push", cleared ? notice : "")
+            }
+
+            renderDates() {
+                const {draft, meta, result} = this.state;
+                const custom = draft.range === "custom";
+                const last = meta && this.clock.day(meta.today_at);
+                const first = meta && this.clock.day(meta.min_at);
+                const endLimit = draft.start && addDays(draft.start, 29);
+                const date = (key, label, min, max) => h("input", {type: "date", "aria-label": label,
+                    className: "form-control form-control-sm", style: {width: 155}, value: draft[key] || "", min, max,
+                    onChange: event => this.edit({[key]: event.target.value})});
+                return h("div", {style: row}, Object.keys(ranges).map(key => button(ranges[key], () => {
+                    this.edit({range: key});
+                    if (key !== "custom") {
+                        const base = result ? this.state.query : this.requested;
+                        const next = {...base, range: key, current: 1};
+                        delete next.start_at;
+                        delete next.end_at;
+                        this.load(next)
+                    }
+                }, draft.range === key, {key, disabled: this.state.wait || (key === "custom" && !meta)})),
+                    custom && date("start", "\u5f00\u59cb\u65e5\u671f", first, last),
+                    custom && "\u81f3", custom && date("end", "\u7ed3\u675f\u65e5\u671f", draft.start || first, endLimit && endLimit < last ? endLimit : last),
+                    result && h("span", {className: "text-muted"}, this.clock.day(meta.start_at), " \u81f3 ",
+                        this.clock.day(meta.end_at - 1), " \u00b7 ", meta.timezone))
+            }
+
+            renderNode() {
+                const {draft, nodes, search} = this.state;
+                const options = nodeOptions(nodes, draft.server_type, search);
+                const selected = draft.server_id && nodeKey(draft);
+                const fallback = selected && !nodes.some(node => nodeKey(node) === selected);
+                return h(Select, {showSearch: true, allowClear: true, filterOption: false,
+                    style: {width: 315, maxWidth: "100%"}, placeholder: "\u8f93\u5165\u8282\u70b9\u540d\u79f0\u6216 ID \u641c\u7d22",
+                    notFoundContent: "\u672a\u627e\u5230\u8282\u70b9\uff0c\u8bf7\u4fee\u6539\u5173\u952e\u8bcd\u6216\u6e05\u9664\u8f93\u5165", value: selected || undefined, "aria-label": "\u8282\u70b9",
+                    onSearch: search => this.setState({search}),
+                    onChange: key => {
+                        const [type, id] = key ? key.split(":") : [draft.server_type, ""];
+                        this.setState({search: ""});
+                        this.edit({server_type: type, server_id: id})
+                    }},
+                    fallback && !search && h(Select.Option, {value: selected, disabled: true}, draft.server_type + " #" + draft.server_id),
+                    options.map(node => h(Select.Option, {value: nodeKey(node), key: nodeKey(node), title: nodeLabel(node)}, nodeLabel(node))))
+            }
+
+            renderFilters() {
+                const {draft, expanded, errors, result, query, loading, wait} = this.state;
+                const overview = !draft.user && !draft.server_id;
+                const input = (key, name) => h("input", {className: "form-control form-control-sm", style: field,
+                    placeholder: name, "aria-label": name, inputMode: key === "user" ? "text" : "decimal",
+                    value: draft[key] || "", onChange: event => this.edit({[key]: event.target.value})});
+                const remove = key => this.load(clean({...query, [key]: null, current: 1}));
+                const fields = Object.keys(limits).filter(k => !overview || k.startsWith("actual"));
+                const labels = {...limits, server_rate: "\u500d\u7387", user_id: "\u7528\u6237 ID", email: "\u90ae\u7bb1", server_id: "\u8282\u70b9", server_type: "\u8282\u70b9\u7c7b\u578b"};
+                return h("form", {onSubmit: event => {event.preventDefault(); if (!wait) this.submit()},
+                    style: {display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)"}},
+                    this.renderDates(),
+                    h("div", {style: row}, input("user", "\u7528\u6237 ID \u6216\u5b8c\u6574\u90ae\u7bb1"),
+                        h("select", {"aria-label": "\u8282\u70b9\u7c7b\u578b", className: "form-control form-control-sm", style: {width: 155},
+                            value: draft.server_type || "", onChange: event => {
+                                const type = event.target.value;
+                                this.setState({search: ""});
+                                this.edit({server_type: type, server_id: type === draft.server_type ? draft.server_id : ""})
+                            }}, h("option", {value: ""}, "\u5168\u90e8\u8282\u70b9\u7c7b\u578b"), types.map(type => h("option", {key: type}, type))),
+                        this.renderNode(), this.state.search && button("\u6e05\u9664\u641c\u7d22", () => this.setState({search: ""})), button("\u67e5\u8be2", null, true, {type: "submit", disabled: wait}),
+                        button("\u91cd\u7f6e", () => {this.setState({expanded: false}); this.load({})}, false, {disabled: wait}),
+                        button("\u9ad8\u7ea7\u7b5b\u9009", () => this.setState({expanded: !expanded}), expanded, {"aria-expanded": expanded})),
+                    expanded && h("div", {style: row}, fields.map(key =>
+                        h("label", {key, style: {...row, margin: 0}}, limits[key],
+                            input(key, (key.endsWith("min_gib") ? "\u6700\u5c0f" : "\u6700\u5927") + " GiB"))),
+                        !overview && h("label", {style: {...row, margin: 0}}, "\u500d\u7387", input("server_rate", "\u500d\u7387"))),
+                    result && (query.user_id || query.server_type || present(query.actual_min_gib) || present(query.actual_max_gib)) && h("div", {style: row},
+                        result.meta.user && button(userLabel(result.meta.user) + " \u00d7", () => {
+                            this.switchView(query.server_id ? "user_rank" : "overview",
+                                {user_id: null, server_rate: query.server_id ? query.server_rate : null})
+                        }, false, {style: {maxWidth: "100%", overflowWrap: "anywhere", whiteSpace: "normal"}}),
+                        query.server_id && h("span", {style: {overflowWrap: "anywhere"}},
+                            nodeLabel(this.state.nodes.find(node => nodeKey(node) === nodeKey(query)) ||
+                                {...query, name: "\u6240\u9009\u8282\u70b9"})),
+                        ...[...Object.keys(limits), "server_rate"].filter(key => present(query[key])).map(key =>
+                            button(labels[key] + " " + query[key] + (key === "server_rate" ? "\u00d7" : " GiB") + " \u00d7",
+                                () => remove(key), false, {key})),
+                        (query.server_type || query.user_id) && button("\u8fd4\u56de\u8282\u70b9\u6982\u89c8", () => this.load(clean(dates(query))))),
+                    Object.keys(errors).map(key => h("div", {key, role: "alert", className: "text-danger"},
+                        (labels[key] || "") + " " + [].concat(errors[key]).join("\u3002"))),
+                    loading && h("div", {role: "status"}, "\u6b63\u5728\u52a0\u8f7d\u6d41\u91cf\u8bb0\u5f55\u2026"))
+            }
+
+            columns(view) {
+                const detail = view === "detail", users = view === "user_rank", overview = view === "overview";
+                const {sort, direction} = this.state.query;
+                const columns = [];
+                function add(title, key, width, render, sortable, numeric) {
+                    columns.push({title, key, dataIndex: key, width, render, align: numeric ? "right" : "left",
+                        sorter: sortable, sortOrder: sort === key ? direction + "end" : false})
+                }
+                const link = (label, action) => button(label, action, false, {className: "btn btn-link p-0"});
+                const drill = record => users ? this.switchView("detail", {user_id: record.user_id}) :
+                    this.switchView(overview ? "user_rank" : "detail", {server_type: record.server_type, server_id: record.server_id});
+                const long = value => h("span", {title: value, style: {overflowWrap: "anywhere"}}, value);
+                if (detail) add("\u65e5\u671f", "record_at", 125, value => this.clock.day(value), true);
+                else add("\u6392\u540d", "rank", 65);
+                if (users || detail) {
+                    add("\u7528\u6237 ID", "user_id", 95, (id, record) => users ? link(id, () => drill(record)) : id);
+                    add("\u90ae\u7bb1", "email", 185, (value, record) => long(value || userLabel(record)))
+                }
+                if (!users) {
+                    add("\u8282\u70b9\u540d\u79f0", "name", 155, (value, record) => long(!record.server_id ? "\u5386\u53f2\u6c47\u603b" : value || "\u5df2\u5220\u9664\u8282\u70b9"));
+                    add("\u7c7b\u578b", "server_type", 125, value => value || "\u2014");
+                    add("\u8282\u70b9 ID", "server_id", 90, value => value || "\u2014")
+                }
+                for (const key of Object.keys(amounts)) {
+                    if (overview && key === "billed_total") continue;
+                    if (detail && key === "billed_total") add("\u500d\u7387", "server_rate", 90, value => value + "\u00d7", false, true);
+                    add(amounts[key], key, 135, bytes, !detail || key.endsWith("_total"), true)
+                }
+                if (overview) add("\u5360\u6bd4", "share_percent", 95, value => value + "%", false, true);
+                if (!detail) add("\u64cd\u4f5c", "action", 105, (_, record) => link(overview ? "\u67e5\u770b\u7528\u6237" : "\u67e5\u770b\u660e\u7ec6", () => drill(record)));
+                return columns
+            }
+
+            renderResult() {
+                const {result, query, notice} = this.state;
+                const {view, data, total, meta, summary} = result;
+                const options = views(query), columns = this.columns(view);
+                const empty = view === "overview" ? "\u6240\u9009\u65e5\u671f\u5185\u6682\u65e0\u8282\u70b9\u6d41\u91cf\u3002\u53ef\u66f4\u6362\u65e5\u671f\u6216\u6e05\u9664\u7b5b\u9009\u3002" :
+                    "\u6682\u65e0\u7b26\u5408\u6761\u4ef6\u7684\u6d41\u91cf\u8bb0\u5f55\u3002\u8bf7\u8c03\u6574\u7b5b\u9009\u6761\u4ef6\u3002";
+                const count = {overview: "\u6709\u6d41\u91cf\u7684\u8282\u70b9", user_rank: "\u7528\u6237", node_rank: "\u8282\u70b9", detail: "\u8bb0\u5f55"};
+                return h("section", {style: {fontVariantNumeric: "tabular-nums", marginTop: 16}},
+                    h("div", {style: row}, options.length === 1 ? h("strong", null, titles[view]) :
+                        options.map(key => button(titles[key], () => this.switchView(key), key === view, {key, disabled: key === view})),
+                        view === "node_rank" && h("span", {className: "text-muted"}, "\u4ec5\u7edf\u8ba1\u53ef\u5f52\u5c5e\u8282\u70b9\u7684\u8bb0\u5f55")),
+                    notice && h("div", {role: "status", className: "mt-2"}, notice),
+                    h("div", {style: {...row, gap: 16, background: "#d8e9f9", margin: "16px 0", padding: 16}},
+                        count[view] + " " + total + (view === "detail" ? " \u6761" : " \u4e2a"),
+                        Object.keys(amounts).filter(k => summary[k] != null).map(key =>
+                            h("span", {key}, amounts[key], " ", h("strong", {style: {fontSize: 16}}, bytes(summary[key]))))),
+                    h("div", {style: {overflowX: "auto"}},
+                        h(Table, {columns, size: "small", dataSource: data,
+                            rowKey: record => view === "detail" ? record.id : view === "user_rank" ? record.user_id : nodeKey(record),
+                            locale: {emptyText: total ? "\u5f53\u524d\u9875\u6682\u65e0\u8bb0\u5f55" : empty},
+                            scroll: {x: columns.reduce((sum, col) => sum + col.width, 0)},
+                            pagination: {current: meta.current, pageSize: meta.pageSize, total,
+                                size: "small", showSizeChanger: true, pageSizeOptions: ["20", "50", "100"]},
+                            onChange: (page, filters, sorter) => {
+                                const sort = sorter.order ? sorter.columnKey : view === "detail" ? "record_at" : "actual_total";
+                                const direction = sorter.order === "ascend" ? "asc" : "desc";
+                                const changed = sort !== meta.sort || direction !== meta.direction || page.pageSize !== meta.pageSize;
+                                this.load({...query, current: changed ? 1 : page.current, pageSize: page.pageSize, sort, direction})
+                            }})))
+            }
+
+            render() {
+                const {result, failed, wait} = this.state;
+                return h(Layout, {...this.props, title: "\u8282\u70b9\u6d41\u91cf\u8bb0\u5f55"},
+                    h("div", {className: "block block-rounded bg-white", style: {padding: 16, fontSize: 14, lineHeight: 1.5}},
+                        this.renderFilters(), result && this.renderResult(),
+                        failed && h("div", {role: "alert", className: "mt-3 text-danger"}, "\u6d41\u91cf\u8bb0\u5f55\u52a0\u8f7d\u5931\u8d25\uff0c\u8bf7\u91cd\u8bd5\u3002 ",
+                            button(wait ? "\u8bf7\u7a0d\u5019" : "\u91cd\u65b0\u67e5\u8be2", this.retry, false, {disabled: wait}))))
             }
         }
     },
@@ -70963,6 +70827,8 @@
                 }
             }
             componentWillUnmount() {
+                clearTimeout(this.inputDelayTimer);
+                j.remember(this.props.user);
                 this.props.dispatch({
                     type: "user/empty"
                 }),
@@ -70974,6 +70840,8 @@
                 })
             }
             componentDidMount() {
+                const saved = j.restore();
+                if (saved) this.props.dispatch({type: "user/setState", payload: saved});
                 this.props.dispatch({
                     type: "plan/fetch"
                 }),
@@ -71476,7 +71344,9 @@
                         showSizeChanger: !0,
                         pageSizeOptions: [10, 50, 100, 150]
                     }),
-                    columns: N,
+                    columns: N.map(column => column.sorter ? {...column,
+                        sortOrder: m.sort.sort === column.key ? (m.sort.sort_type === "ASC" ? "ascend" : "descend") : false
+                    } : column),
                     scroll: {
                         x: 1670
                     },
@@ -82649,6 +82519,10 @@
             path: "/server/manage",
             exact: !0,
             component: n("uzXD").default
+        }, {
+            path: "/server/traffic",
+            exact: !0,
+            component: n("X0q5").default
         }, {
             path: "/server/route",
             exact: !0,
@@ -100700,7 +100574,7 @@
             return p.apply(this, arguments)
         }
         function p() {
-            return p = s()(h().mark(function e(t, n) {
+            return p = s()(h().mark(function e(t, n, options) {
                 var r, a, s;
                 return h().wrap(function(e) {
                     while (1)
@@ -100711,13 +100585,13 @@
                             n.headers = n.headers || {},
                             n.credentials = "include",
                             r && (n.headers.authorization = r),
-                            -1 !== t.indexOf("http") ? t += t.indexOf("?") > 0 ? "&" : "?" : t = f + t,
+                            /^https?:[/][/]/i.test(t) ? t += t.indexOf("?") > 0 ? "&" : "?" : t = f + t,
                             e.next = 8,
                             Object(l["b"])(t, n);
                         case 8:
                             if (a = e.sent,
                             s = {},
-                            "application/json" !== a.headers.get("content-type")) {
+                            "application/json" !== (a.headers.get("content-type") || "").split(";")[0]) {
                                 e.next = 16;
                                 break
                             }
@@ -100751,6 +100625,9 @@
                                 e.next = 30;
                                 break
                             }
+                            if (options && options.inlineErrors) return e.abrupt("return", {
+                                code: a.status, errors: s.errors, retryAfter: a.headers.get("Retry-After")
+                            });
                             if (!s.errors) {
                                 e.next = 28;
                                 break
@@ -100819,9 +100696,9 @@
                 body: n ? JSON.stringify(t) : g(t)
             })
         }
-        function y(e, t) {
+        function y(e, t, options) {
             var n = g(t);
-            return d(n ? e + (e.indexOf("?") > 0 ? "&" : "?") + n : e, null)
+            return d(n ? e + (e.indexOf("?") > 0 ? "&" : "?") + n : e, null, options)
         }
     },
     t9FE: function(e, t, n) {
