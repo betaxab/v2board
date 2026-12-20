@@ -8,7 +8,9 @@ use App\Jobs\TrafficFetchJob;
 use App\Models\Order;
 use App\Models\Plan;
 use App\Models\User;
+use App\Utils\TrafficBatch;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 
 class UserService
 {
@@ -257,7 +259,17 @@ class UserService
         ServerService::assertTrafficNode($server, $protocol);
         $recordAt = today()->timestamp;
 
-        TrafficFetchJob::dispatch($data, $server, $protocol);
+        if ($data && config('queue.traffic_batches', false)) {
+            // 两个统计任务也按固定下标读取上下行，单向上报在派发前补零。
+            foreach ($data as $userId => $bytes) {
+                if (!is_array($bytes) || !isset($bytes[0], $bytes[1])) {
+                    $data[$userId] = TrafficBatch::directions($userId, $bytes);
+                }
+            }
+            TrafficFetchJob::dispatch($data, $server, $protocol, (string) Str::uuid(), TrafficBatch::nextSequence());
+        } else {
+            TrafficFetchJob::dispatch($data, $server, $protocol);
+        }
         StatUserJob::dispatch($data, $server, $protocol, 'd', $recordAt);
         StatServerJob::dispatch($data, $server, $protocol, 'd', $recordAt);
     }
