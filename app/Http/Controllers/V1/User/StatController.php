@@ -23,6 +23,7 @@ class StatController extends Controller
 
         $meta = StatisticalService::trafficRange($request, $this->hasMonthlyReset($user));
         $records = StatUser::where('user_id', $user->id)
+            ->where('record_type', 'd')
             ->where('record_at', '>=', $meta['start_at'])
             ->where('record_at', '<', $meta['end_at'])
             ->orderByDesc('record_at')

@@ -45366,18 +45366,18 @@
                 this.search = history.location.search;
                 const params = new URLSearchParams(this.search);
                 const query = Object.fromEntries(keys.filter(k => params.has(k)).map(k => [k, params.get(k)]));
-                this.setState({draft: draftFor(query), search: ""});
                 this.load(query, "replace")
             }
 
             async load(query, mode = "push", notice = "") {
                 const seq = ++this.sequence;
-                this.requested = query;
                 clearTimeout(this.timer);
                 this.retry = () => this.load(query, mode, notice);
                 const refresh = this.nodeScope !== scope(query);
                 if (refresh) this.nodeScope = null;
-                this.setState({loading: true, result: null, errors: {}, failed: false, wait: false, notice,
+                const {start, end} = this.state.draft;
+                this.setState({draft: {...draftFor(query), start, end}, search: "",
+                    loading: true, result: null, errors: {}, failed: false, wait: false, notice,
                     ...(refresh ? {nodes: []} : {})});
                 try {
                     const fetchPage = q => get("/" + window.settings.secure_path + "/stat/getNodeTraffic", q, {inlineErrors: true});
@@ -45390,7 +45390,7 @@
                         if (seq !== this.sequence) return
                     }
                     if (result.code === 422 && result.errors) {
-                        return this.setState({loading: false, errors: result.errors, expanded: true})
+                        return this.showErrors(result.errors)
                     }
                     if (result.code !== 200 || !result.meta) {
                         const delay = result.code === 503 && Number(result.retryAfter);
@@ -45419,9 +45419,20 @@
                 this.setState(state => ({draft: {...state.draft, ...values}, errors: {}}))
             }
 
-            submit() {
+            showErrors(errors) {
+                this.sequence++;
+                clearTimeout(this.timer);
+                this.setState({errors, expanded: true, result: null, loading: false, failed: false, wait: false})
+            }
+
+            submit(range = this.state.draft.range) {
                 const {query, search, meta} = this.state;
-                const draft = {...this.state.draft, user: this.state.draft.user.trim()};
+                const draft = {...this.state.draft, range, user: this.state.draft.user.trim()};
+                if (!draft.user && !draft.server_id) {
+                    delete draft.server_rate;
+                    delete draft.billed_min_gib;
+                    delete draft.billed_max_gib
+                }
                 const errors = validate(draft);
                 if (search.trim()) errors.server_id = "\u8bf7\u9009\u62e9\u5339\u914d\u7684\u8282\u70b9\u6216\u6e05\u9664\u8f93\u5165";
                 const numeric = /^\d+$/.test(draft.user);
@@ -45438,7 +45449,7 @@
                         if (!next.start_at || !next.end_at) errors.range = "\u6240\u9009\u65e5\u671f\u6ca1\u6709\u6709\u6548\u7684\u96f6\u70b9"
                     }
                 }
-                if (Object.keys(errors).length) return this.setState({errors, expanded: true});
+                if (Object.keys(errors).length) return this.showErrors(errors);
                 const changed = query.user_id !== next.user_id || next.email || query.server_id !== next.server_id ||
                     (next.server_id && query.server_type !== next.server_type);
                 if (changed || !views(next).includes(query.view)) {
@@ -45446,24 +45457,22 @@
                     delete next.sort;
                     delete next.direction
                 }
-                if (next.view === "overview") {
-                    delete next.server_rate;
-                    delete next.billed_min_gib;
-                    delete next.billed_max_gib
-                }
-                if (next.view !== query.view && Object.keys(limits).some(k => next[k] && next[k] === query[k])) {
-                    Object.keys(limits).forEach(k => delete next[k]);
-                    return this.load(next, "push", "\u5df2\u6e05\u9664\u6d41\u91cf\u8303\u56f4\uff0c\u6309\u5f53\u524d\u89c6\u56fe\u91cd\u65b0\u7edf\u8ba1\u3002")
-                }
-                this.load(next)
+                this.applyQuery(next)
             }
 
             switchView(view, target = {}) {
-                const next = {...this.state.query, ...target, view, current: 1, sort: null, direction: null};
-                const cleared = Object.keys(limits).some(key => present(next[key]));
-                Object.keys(limits).forEach(key => delete next[key]);
-                const notice = view === "detail" ? "\u5df2\u6e05\u9664\u6392\u884c\u6d41\u91cf\u8303\u56f4\uff0c\u5c55\u793a\u7ec4\u6210\u8be5\u5408\u8ba1\u7684\u660e\u7ec6\u3002" : "\u5df2\u6e05\u9664\u6d41\u91cf\u8303\u56f4\uff0c\u6309\u5f53\u524d\u89c6\u56fe\u91cd\u65b0\u7edf\u8ba1\u3002";
-                this.load(clean(next), "push", cleared ? notice : "")
+                this.applyQuery({...this.state.query, ...target, view, current: 1, sort: null, direction: null})
+            }
+
+            applyQuery(next) {
+                const previous = this.state.query.view;
+                const changed = previous && previous !== next.view;
+                let notice = "";
+                if (changed && Object.keys(limits).some(key => present(next[key]))) {
+                    Object.keys(limits).forEach(key => delete next[key]);
+                    notice = next.view === "detail" ? "\u5df2\u6e05\u9664\u6392\u884c\u6d41\u91cf\u8303\u56f4\uff0c\u5c55\u793a\u7ec4\u6210\u8be5\u5408\u8ba1\u7684\u660e\u7ec6\u3002" : "\u5df2\u6e05\u9664\u6d41\u91cf\u8303\u56f4\uff0c\u6309\u5f53\u524d\u89c6\u56fe\u91cd\u65b0\u7edf\u8ba1\u3002"
+                }
+                this.load(clean(next), "push", notice)
             }
 
             renderDates() {
@@ -45477,13 +45486,7 @@
                     onChange: event => this.edit({[key]: event.target.value})});
                 return h("div", {style: row}, Object.keys(ranges).map(key => button(ranges[key], () => {
                     this.edit({range: key});
-                    if (key !== "custom") {
-                        const base = result ? this.state.query : this.requested;
-                        const next = {...base, range: key, current: 1};
-                        delete next.start_at;
-                        delete next.end_at;
-                        this.load(next)
-                    }
+                    if (key !== "custom") this.submit(key)
                 }, draft.range === key, {key, disabled: this.state.wait || (key === "custom" && !meta)})),
                     custom && date("start", "\u5f00\u59cb\u65e5\u671f", first, last),
                     custom && "\u81f3", custom && date("end", "\u7ed3\u675f\u65e5\u671f", draft.start || first, endLimit && endLimit < last ? endLimit : last),
