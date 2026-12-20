@@ -223,7 +223,7 @@ class ServerService
                 }
             }
             $server = $v2node[$key]->toArray();
-            unset($server['trusted_x_forwarded_for']);
+            unset($server['trusted_x_forwarded_for'], $server['node_name']);
             $servers[] = $server;
         }
         return $servers;

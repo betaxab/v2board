@@ -431,6 +431,7 @@ CREATE TABLE `v2_server_v2node` (
                                     `group_id` varchar(255) NOT NULL,
                                     `route_id` varchar(255) DEFAULT NULL,
                                     `name` varchar(255) NOT NULL,
+                                    `node_name` varchar(255) DEFAULT NULL COMMENT '用户端流量统计显示名称',
                                     `parent_id` int(11) DEFAULT NULL,
                                     `host` varchar(255) NOT NULL,
                                     `listen_ip` varchar(255) NOT NULL DEFAULT '0.0.0.0',
@@ -505,7 +506,7 @@ CREATE TABLE `v2_stat_server` (
 
 DROP TABLE IF EXISTS `v2_stat_user`;
 CREATE TABLE `v2_stat_user` (
-                                `id` int(11) NOT NULL AUTO_INCREMENT,
+                                `id` bigint unsigned NOT NULL AUTO_INCREMENT,
                                 `user_id` int(11) NOT NULL,
                                 `server_id` int(11) NOT NULL,
                                 `server_type` char(11) NOT NULL,
@@ -517,7 +518,7 @@ CREATE TABLE `v2_stat_user` (
                                 `created_at` int(11) NOT NULL,
                                 `updated_at` int(11) NOT NULL,
                                 PRIMARY KEY (`id`),
-                                UNIQUE KEY `server_rate_user_id_record_at` (`server_rate`,`user_id`,`record_at`),
+                                UNIQUE KEY `user_node_daily` (`user_id`,`record_at`,`server_type`,`server_id`,`server_rate`),
                                 KEY `server_id` (`server_id`),
                                 KEY `user_id` (`user_id`),
                                 KEY `record_at` (`record_at`),

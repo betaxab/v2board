@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class StatUser extends Model
 {
     protected $table = 'v2_stat_user';
+    protected $keyType = 'string';
     protected $dateFormat = 'U';
     protected $guarded = ['id'];
     protected $casts = [

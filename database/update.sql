@@ -462,7 +462,7 @@ ALTER TABLE `v2_server_v2ray`
     CHANGE `port` `port` char(11) NOT NULL AFTER `host`;
 
 CREATE TABLE `v2_stat_user` (
-                                `id` int(11) NOT NULL AUTO_INCREMENT,
+                                `id` bigint unsigned NOT NULL AUTO_INCREMENT,
                                 `user_id` int(11) NOT NULL,
                                 `server_id` int(11) NOT NULL,
                                 `server_type` char(11) NOT NULL,
@@ -473,16 +473,17 @@ CREATE TABLE `v2_stat_user` (
                                 `record_at` int(11) NOT NULL,
                                 `created_at` int(11) NOT NULL,
                                 `updated_at` int(11) NOT NULL,
-                                PRIMARY KEY (`id`)
+                                PRIMARY KEY (`id`),
+                                UNIQUE KEY `user_node_daily` (`user_id`,`record_at`,`server_type`,`server_id`,`server_rate`),
+                                KEY `server_id` (`server_id`),
+                                KEY `user_id` (`user_id`),
+                                KEY `record_at` (`record_at`),
+                                KEY `server_rate` (`server_rate`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
 ALTER TABLE `v2_payment`
     ADD `notify_domain` varchar(128) COLLATE 'utf8mb4_general_ci' NULL AFTER `config`;
-
-ALTER TABLE `v2_stat_user`
-    ADD INDEX `user_id` (`user_id`),
-    ADD INDEX `record_at` (`record_at`);
 
 ALTER TABLE `v2_stat_server`
     CHANGE `u` `u` bigint NOT NULL AFTER `server_type`,
@@ -494,23 +495,6 @@ ADD `handling_fee_percent` decimal(5,2) NULL AFTER `handling_fee_fixed`;
 
 ALTER TABLE `v2_order`
     ADD `handling_amount` int(11) NULL AFTER `total_amount`;
-
--- 旧表只有在新唯一索引创建成功时才移除原唯一索引，保留历史流量。
-ALTER TABLE `v2_stat_user`
-    DROP INDEX `server_id_user_id_record_at`,
-    ADD UNIQUE `server_rate_user_id_record_at` (`server_rate`, `user_id`, `record_at`);
--- 没有旧唯一索引的表直接补建倍率唯一索引。
-ALTER TABLE `v2_stat_user`
-    ADD UNIQUE `server_rate_user_id_record_at` (`server_rate`, `user_id`, `record_at`);
-ALTER TABLE `v2_stat_user`
-    ADD INDEX `server_rate` (`server_rate`);
-
-ALTER TABLE `v2_stat_user`
-    ADD `server_id` int(11) NOT NULL AFTER `user_id`;
-ALTER TABLE `v2_stat_user`
-    ADD `server_type` char(11) NOT NULL AFTER `server_id`;
-ALTER TABLE `v2_stat_user`
-    ADD INDEX `server_id` (`server_id`);
 
 ALTER TABLE `v2_notice`
     ADD `tags` varchar(255) COLLATE 'utf8_general_ci' NULL AFTER `img_url`;
@@ -835,6 +819,9 @@ CREATE TABLE `v2_server_v2node` (
 
 ALTER TABLE `v2_server_route`
 CHANGE `action_value` `action_value` text NULL AFTER `action`;
+
+ALTER TABLE `v2_server_v2node`
+    ADD `node_name` varchar(255) DEFAULT NULL COMMENT '用户端流量统计显示名称' AFTER `name`;
 
 ALTER TABLE `v2_server_v2node`
 ADD `trusted_x_forwarded_for` varchar(255) COLLATE 'utf8mb4_general_ci' NULL COMMENT '信任的x-forwarded-for头部' AFTER `network_settings`;
