@@ -30303,61 +30303,42 @@
             },
             e
         }
+        const initialTraffic = {traffics: [], meta: null, failed: false, getTrafficLogLoading: false};
+        let requestId = 0;
         t["default"] = {
             name: "stat",
-            state: {
-                traffics: [],
-                getTrafficLogLoading: !1
-            },
+            state: initialTraffic,
             reducers: {
-                setState(e, t) {
-                    var n = t.payload;
-                    return o()({}, e, n)
+                clearTraffic() {
+                    return initialTraffic
+                },
+                startTraffic(state, {id, params}) {
+                    return o()({}, initialTraffic, {id, params, meta: state.meta, getTrafficLogLoading: true})
+                },
+                finishTraffic(state, {id, response}) {
+                    if (state.id !== id) return state;
+                    const valid = response && response.code === 200 && response.meta && Array.isArray(response.data);
+                    return o()({}, state, {
+                        getTrafficLogLoading: false, failed: !valid,
+                        traffics: valid ? response.data : [], meta: valid ? response.meta : state.meta
+                    })
                 }
             },
             effects: {
-                getTrafficLog(e, t) {
+                getTrafficLog({params}, {put}) {
+                    const id = ++requestId;
+                    const url = "/user/stat/getTrafficLog?" + new URLSearchParams(params);
                     return a().mark(function e() {
-                        var n, r;
                         return a().wrap(function(e) {
                             while (1)
                                 switch (e.prev = e.next) {
                                 case 0:
-                                    return n = t.put,
-                                    e.next = 3,
-                                    n({
-                                        type: "setState",
-                                        payload: {
-                                            getTrafficLogLoading: !0
-                                        }
-                                    });
-                                case 3:
-                                    return e.next = 5,
-                                    Object(i["a"])("/user/stat/getTrafficLog");
-                                case 5:
-                                    return r = e.sent,
-                                    e.next = 8,
-                                    n({
-                                        type: "setState",
-                                        payload: {
-                                            getTrafficLogLoading: !1
-                                        }
-                                    });
-                                case 8:
-                                    if (200 === r.code) {
-                                        e.next = 10;
-                                        break
-                                    }
-                                    return e.abrupt("return");
-                                case 10:
-                                    return e.next = 12,
-                                    n({
-                                        type: "setState",
-                                        payload: {
-                                            traffics: r.data
-                                        }
-                                    });
-                                case 12:
+                                    return e.next = 2, put({type: "startTraffic", id, params});
+                                case 2:
+                                    return e.next = 4, Object(i["a"])(url).catch(() => null);
+                                case 4:
+                                    return e.next = 6, put({type: "finishTraffic", id, response: e.sent});
+                                case 6:
                                 case "end":
                                     return e.stop()
                                 }
@@ -30642,134 +30623,224 @@
         n.r(t);
         var r = n("jehZ")
           , o = n.n(r)
-          , i = (n("g9YV"),
-        n("wCAj"))
-          , a = (n("5Dmo"),
-        n("3S7+"))
-          , s = (n("Pwec"),
-        n("CtXQ"))
-          , c = (n("+BJd"),
-        n("mr32"))
+          , i = (n("g9YV"), n("wCAj"))
           , u = n("q1tI")
           , l = n.n(u)
           , f = n("L12J")
-          , p = n("yWgo")
-          , d = n("wd/R")
-          , h = n.n(d)
           , m = n("/MKj")
           , v = n("Y2fQ");
-        class y extends l.a.Component {
+        const h = l.a.createElement;
+        const text = id => v.formatMessage({id});
+        const labels = {shared: "\u5171\u4eab\u7ebf\u8def", other: "\u5176\u4ed6\u7ebf\u8def", legacy: "\u5386\u53f2\u6c47\u603b"};
+        const ranges = {"7d": "\u8fd1 7 \u5929", "30d": "\u8fd1 30 \u5929", custom: "\u81ea\u5b9a\u4e49"};
+
+        function addDays(date, count) {
+            const day = new Date(date + "T00:00:00Z");
+            day.setUTCDate(day.getUTCDate() + count);
+            return day.toISOString().slice(0, 10)
+        }
+
+        function calendar(timeZone) {
+            const formatter = new Intl.DateTimeFormat("en-CA", {
+                timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+                hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit"
+            });
+            function localTime(seconds) {
+                const parts = {};
+                formatter.formatToParts(seconds * 1000).forEach(p => parts[p.type] = p.value);
+                return parts.year + "-" + parts.month + "-" + parts.day + "T" +
+                    parts.hour + ":" + parts.minute + ":" + parts.second
+            }
+            function midnight(date) {
+                const target = date + "T00:00:00";
+                const utc = Date.parse(target + "Z") / 1000;
+                let seconds = utc;
+                for (let i = 0; i < 3; i++) {
+                    const local = localTime(seconds);
+                    if (local === target) return seconds;
+                    seconds += utc - Date.parse(local + "Z") / 1000
+                }
+                return null
+            }
+            return {day: seconds => localTime(seconds).slice(0, 10), midnight}
+        }
+
+        // All amounts are in hundredths of a byte until the final display rounding.
+        function formatBytes(amount) {
+            const units = ["B", "KiB", "MiB", "GiB"];
+            let unit = 0, scale = BigInt(1);
+            while (unit < units.length - 1 && amount >= scale * BigInt(102400)) {
+                scale *= BigInt(1024);
+                unit++
+            }
+            const rounded = (amount + scale / BigInt(2)) / scale;
+            const digits = String(rounded).padStart(3, "0");
+            const fraction = digits.slice(-2);
+            return digits.slice(0, -2) + (fraction === "00" ? "" : "." + fraction) + " " + units[unit]
+        }
+
+        function trafficSummary(traffics) {
+            let actual = BigInt(0), billed = BigInt(0);
+            const rows = traffics.map((row, index) => {
+                const up = BigInt(row.u), down = BigInt(row.d);
+                const [whole, fraction = ""] = String(row.server_rate).split(".");
+                const rate = whole + "." + fraction.padEnd(2, "0");
+                const bytes = (up + down) * BigInt(100);
+                const cost = (up + down) * BigInt(rate.replace(".", ""));
+                actual += bytes;
+                billed += cost;
+                return {
+                    key: row.record_at + "-" + index, record_at: row.record_at,
+                    name_kind: row.name_kind, server_name: row.server_name,
+                    upload: up * BigInt(100), download: down * BigInt(100),
+                    actual: bytes, rate: rate + "\u00d7", billed: cost
+                }
+            });
+            return {rows, actual, billed}
+        }
+
+        class TrafficLog extends l.a.Component {
+            constructor(props) {
+                super(props);
+                this.state = {range: "30d", start: "", end: "", page: 1};
+                this.onStorage = event => {
+                    if (event.key === "authorization" || event.key === null) {
+                        this.props.dispatch({type: "stat/clearTraffic"});
+                        window.location.reload()
+                    }
+                }
+            }
             componentDidMount() {
-                this.props.dispatch({
-                    type: "stat/getTrafficLog"
-                })
+                window.addEventListener("storage", this.onStorage);
+                this.query("30d")
+            }
+            componentWillUnmount() {
+                window.removeEventListener("storage", this.onStorage);
+                this.props.dispatch({type: "stat/clearTraffic"})
+            }
+            componentDidUpdate(previous) {
+                if (previous.account && previous.account !== this.props.account) {
+                    this.props.dispatch({type: "stat/clearTraffic"});
+                    this.setState({start: "", end: ""});
+                    this.query("30d")
+                }
+            }
+            query(range, dates) {
+                this.setState({range, page: 1});
+                this.props.dispatch({type: "stat/getTrafficLog", params: {range, ...dates}})
+            }
+            customDates() {
+                const {meta} = this.props.stat;
+                const {start, end} = this.state;
+                if (!meta) return null;
+                const clock = calendar(meta.timezone);
+                const min = clock.day(meta.min_at), today = clock.day(meta.today_at);
+                const limit = start && start >= min && start <= today ? addDays(start, 29) : today;
+                const max = limit < today ? limit : today;
+                const valid = start >= min && start <= today && end >= start && end <= max;
+                const start_at = valid ? clock.midnight(start) : null;
+                const end_at = valid ? clock.midnight(addDays(end, 1)) : null;
+                const disabled = start_at === null || end_at === null;
+                const field = (key, label, from, to) => h("div", null,
+                    h("label", {htmlFor: "traffic-" + key, className: "mb-1"}, text(label)),
+                    h("input", {
+                        id: "traffic-" + key, type: "date", className: "form-control",
+                        value: this.state[key], min: from, max: to,
+                        onChange: e => this.setState({[key]: e.target.value})
+                    })
+                );
+                return h("div", {className: "mt-3"},
+                    h("div", {className: "d-flex flex-wrap align-items-end", style: {gap: 8}},
+                        field("start", "\u5f00\u59cb\u65e5\u671f", min, today),
+                        field("end", "\u7ed3\u675f\u65e5\u671f", start || min, max),
+                        h("button", {
+                            type: "button", className: "btn btn-primary", disabled,
+                            onClick: () => this.query("custom", {start_at, end_at})
+                        }, text("\u67e5\u8be2\u6d41\u91cf"))
+                    ),
+                    disabled && h("div", {className: "mt-2 text-danger", role: "alert"},
+                        text("\u8bf7\u9009\u62e9\u53ef\u67e5\u8be2\u8303\u56f4\u5185\u8fde\u7eed\u7684 1 \u81f3 30 \u5929\u3002"))
+                )
+            }
+            filters() {
+                const {range} = this.state;
+                const {meta} = this.props.stat;
+                return h("div", {className: "p-3"},
+                    h("div", {className: "d-flex flex-wrap", style: {gap: 8}},
+                        Object.keys(ranges).map(key => h("button", {
+                            key, type: "button", "aria-pressed": range === key,
+                            className: "btn " + (range === key ? "btn-primary" : "btn-outline-primary"),
+                            disabled: key === "custom" && !meta,
+                            onClick: () => {
+                                if (key !== "custom") return this.query(key);
+                                const clock = calendar(meta.timezone);
+                                this.setState({range: key, start: clock.day(meta.start_at), end: clock.day(meta.end_at - 1)})
+                            }
+                        }, text(ranges[key])))
+                    ),
+                    range === "custom" && this.customDates(),
+                    h("div", {className: "alert alert-info mt-3 mb-0"},
+                        text("\u6bcf\u6b21\u6700\u591a\u67e5\u8be2 30 \u5929\uff0c\u53ef\u8de8\u6d41\u91cf\u91cd\u7f6e\u65e5\u3002"), " ",
+                        text("\u591a\u6761\u7ebf\u8def\u5171\u7528\u540c\u4e00\u8282\u70b9\u65f6\uff0c\u6d41\u91cf\u5408\u5e76\u663e\u793a\u3002\u500d\u7387\u53d1\u751f\u53d8\u5316\u65f6\uff0c\u6309\u5404\u81ea\u500d\u7387\u5206\u522b\u5217\u51fa\u3002"))
+                )
+            }
+            results() {
+                const {meta, traffics, failed, params, getTrafficLogLoading} = this.props.stat;
+                if (getTrafficLogLoading) return null;
+                if (failed) return h("div", {role: "alert", className: "px-3 pb-3"},
+                    text("\u6d41\u91cf\u660e\u7ec6\u52a0\u8f7d\u5931\u8d25\uff0c\u8bf7\u91cd\u65b0\u67e5\u8be2\u3002"),
+                    h("button", {type: "button", className: "btn btn-link",
+                        onClick: () => this.query(params.range, params)}, text("\u91cd\u65b0\u67e5\u8be2"))
+                );
+                if (!meta || !params) return null;
+                const clock = calendar(meta.timezone);
+                if (this.lastRows !== traffics) {
+                    this.summary = trafficSummary(traffics);
+                    this.lastRows = traffics
+                }
+                const {rows, actual, billed} = this.summary;
+                const amount = (title, key) => ({title: text(title), dataIndex: key, align: "right", render: formatBytes});
+                const columns = [
+                    {title: text("\u65e5\u671f"), dataIndex: "record_at", render: value => clock.day(value).replace(/-/g, "/")},
+                    {title: text("\u7ebf\u8def"), dataIndex: "server_name", width: 200,
+                        render: (name, row) => h("span", {style: {overflowWrap: "anywhere"}},
+                            row.name_kind === "named" ? name : text(labels[row.name_kind]))},
+                    amount("\u5b9e\u9645\u4e0a\u884c", "upload"), amount("\u5b9e\u9645\u4e0b\u884c", "download"), amount("\u5b9e\u9645\u5408\u8ba1", "actual"),
+                    {title: text("\u500d\u7387"), dataIndex: "rate", align: "right"}, amount("\u8ba1\u8d39\u6d41\u91cf", "billed")
+                ];
+                return h(l.a.Fragment, null,
+                    h("div", {className: "px-3 pb-3", "aria-live": "polite"},
+                        clock.day(meta.start_at), " ", text("\u81f3"), " ", clock.day(meta.end_at - 1), " \u00b7 ", meta.timezone,
+                        h("div", {className: "d-flex flex-wrap mt-2", style: {gap: 16, fontSize: 16, fontWeight: 600}},
+                            h("span", null, text("\u5b9e\u9645\u5408\u8ba1"), " ", formatBytes(actual)),
+                            h("span", null, text("\u8ba1\u8d39\u6d41\u91cf"), " ", formatBytes(billed)))
+                    ),
+                    h(i["a"], {
+                        dataSource: rows, columns, scroll: {x: 1040}, tableLayout: "fixed",
+                        locale: {emptyText: text("\u6240\u9009\u65e5\u671f\u5185\u6682\u65e0\u6d41\u91cf\u8bb0\u5f55\u3002\u8bf7\u5c1d\u8bd5\u5176\u4ed6\u65e5\u671f\u3002")},
+                        pagination: {
+                            pageSize: 20, current: this.state.page, hideOnSinglePage: true,
+                            onChange: page => this.setState({page})
+                        }
+                    })
+                )
             }
             render() {
-                var e = this.props.stat
-                  , t = e.traffics
-                  , n = e.getTrafficLogLoading
-                  , r = [{
-                    title: Object(v["formatMessage"])({
-                        id: "\u8bb0\u5f55\u65f6\u95f4"
-                    }),
-                    dataIndex: "record_at",
-                    key: "record_at",
-                    render: e=>{
-                        return e ? h()(1e3 * e).format("YYYY/MM/DD") : "-"
-                    }
-                }, {
-                    title: Object(v["formatMessage"])({
-                        id: "\u5b9e\u9645\u4e0a\u884c"
-                    }),
-                    dataIndex: "u",
-                    key: "u",
-                    align: "right",
-                    render: (e,t)=>t.server_rate ? Object(p["b"])(parseInt(e)) : 0
-                }, {
-                    title: Object(v["formatMessage"])({
-                        id: "\u5b9e\u9645\u4e0b\u884c"
-                    }),
-                    dataIndex: "d",
-                    key: "d",
-                    align: "right",
-                    render: (e,t)=>t.server_rate ? Object(p["b"])(parseInt(e)) : 0
-                }, {
-                    title: Object(v["formatMessage"])({
-                        id: "\u6263\u8d39\u500d\u7387"
-                    }),
-                    dataIndex: "server_rate",
-                    key: "server_rate",
-                    align: "center",
-                    render: e=>{
-                        return l.a.createElement(c["a"], {
-                            style: {
-                                minWidth: 60
-                            }
-                        }, parseFloat(e) ? parseFloat(e).toFixed(2) + " x" : "-")
-                    }
-                }, {
-                    title: l.a.createElement(a["a"], {
-                        placement: "topRight",
-                        title: Object(v["formatMessage"])({
-                            id: "\u516c\u5f0f\uff1a(\u5b9e\u9645\u4e0a\u884c + \u5b9e\u9645\u4e0b\u884c) x \u6263\u8d39\u500d\u7387 = \u6263\u9664\u6d41\u91cf"
-                        })
-                    }, Object(v["formatMessage"])({
-                        id: "\u5408\u8ba1"
-                    }), " ", l.a.createElement(s["a"], {
-                        type: "question-circle"
-                    })),
-                    dataIndex: "total",
-                    key: "total",
-                    align: "right",
-                    fixed: "right",
-                    render: (e,t)=>{
-                        return Object(p["b"])((parseInt(t.u) + parseInt(t.d)) * t.server_rate)
-                    }
-                }];
-                return l.a.createElement(f["a"], o()({}, this.props, {
-                    title: Object(v["formatMessage"])({
-                        id: "\u6d41\u91cf\u660e\u7ec6"
-                    })
-                }), l.a.createElement("main", {
-                    id: "main-container"
-                }, l.a.createElement("div", {
-                    className: "content content-full"
-                }, l.a.createElement("div", {
-                    className: "block block-rounded  ".concat(n ? "block-mode-loading" : "")
-                }, l.a.createElement("div", {
-                    className: "bg-white"
-                }, l.a.createElement("div", {
-                    className: "row p-3"
-                }, l.a.createElement("div", {
-                    className: "col-lg-12"
-                }, l.a.createElement("div", {
-                    className: "alert alert-info mb-0",
-                    role: "alert"
-                }, l.a.createElement("p", {
-                    className: "mb-0"
-                }, Object(v["formatMessage"])({
-                    id: "\u6d41\u91cf\u660e\u7ec6\u4ec5\u4fdd\u7559\u8fd1\u6708\u6570\u636e\u4ee5\u4f9b\u67e5\u8be2\u3002"
-                }))))), l.a.createElement(i["a"], {
-                    tableLayout: "auto",
-                    style: {
-                        borderTop: "1px solid #e8e8e8"
-                    },
-                    dataSource: t,
-                    pagination: !1,
-                    columns: r,
-                    scroll: {
-                        x: 800
-                    }
-                }))))))
+                const loading = this.props.stat.getTrafficLogLoading;
+                return h(f["a"], o()({}, this.props, {title: text("\u6d41\u91cf\u660e\u7ec6")}),
+                    h("main", {id: "main-container"},
+                        h("div", {className: "content content-full"},
+                            h("div", {className: "block block-rounded bg-white" + (loading ? " block-mode-loading" : "")},
+                                this.filters(), this.results()
+                            )
+                        )
+                    )
+                )
             }
         }
-        t["default"] = Object(m["c"])(e=>{
-            var t = e.stat;
-            return {
-                stat: t
-            }
-        }
-        )(y)
+        t["default"] = Object(m["c"])(state => ({
+            stat: state.stat, account: state.user.userInfo.uuid
+        }))(TrafficLog)
     },
     "U+KD": function(e, t, n) {
         var r = n("B+OT")
