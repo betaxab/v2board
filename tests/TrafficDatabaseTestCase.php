@@ -26,7 +26,7 @@ abstract class TrafficDatabaseTestCase extends TestCase
         });
 
         $config = $admin->getConfig();
-        unset($config['url']);
+        unset($config['url'], $config['name']);
         $config['database'] = $database;
         config(['database.connections.traffic' => $config]);
         DB::setDefaultConnection('traffic');

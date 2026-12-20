@@ -160,13 +160,14 @@ class NodeApiCompatibilityTest extends TestCase
         $general = $this->get($path . '&flag=general')->assertOk();
         $uri = base64_decode($general->getContent(), true);
         $this->assertStringStartsWith('ss://', $uri);
+        $this->assertStringNotContainsString('Traffic%20only', $uri);
         $this->assertStringContainsString('@node.example.test:443#Test%20Node', $uri);
 
-        $clash = $this->get($path . '&flag=clash')->assertOk();
+        $clash = $this->get($path . '&flag=clash')->assertOk()->assertDontSee('Traffic only');
         $this->assertSame('node.example.test', Yaml::parse($clash->getContent())['proxies'][0]['server']);
 
         $this->get($path . '&flag=sing-box%201.13.0')->assertOk()
-            ->assertHeader('Content-Type', 'application/json')
+            ->assertDontSee('Traffic only')->assertHeader('Content-Type', 'application/json')
             ->assertJsonFragment(['type' => 'shadowsocks', 'server' => 'node.example.test', 'server_port' => 443]);
     }
 

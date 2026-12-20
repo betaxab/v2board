@@ -2,88 +2,101 @@
 
 namespace Tests\Feature\Server;
 
+use App\Http\Controllers\V1\Admin\StatController;
 use App\Jobs\StatUserJob;
+use App\Services\StatisticalService;
 use Illuminate\Database\QueryException;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\Group;
-use Tests\TestCase;
+use Tests\TrafficDatabaseTestCase;
 
 #[Group('mysql')]
-class StatUserJobTest extends TestCase
+class StatUserJobTest extends TrafficDatabaseTestCase
 {
-    /** 仅使用显式指定的 MySQL 测试库，每个用例创建独立的统计表。 */
+    /** 使用安装脚本的实际唯一键和定点列。 */
     protected function setUp(): void
     {
         parent::setUp();
-        $url = env('TEST_MYSQL_URL');
-        if (!$url) {
-            $this->markTestSkipped('Set TEST_MYSQL_URL to run MySQL traffic statistics tests.');
-        }
-
-        config([
-            'database.default' => 'traffic_test',
-            'database.connections.traffic_test' => [
-                'url' => $url,
-                'strict' => true,
-                'engine' => 'InnoDB',
-            ],
-        ]);
-        $connection = DB::connection();
-        $connection->setTablePrefix('test_' . bin2hex(random_bytes(6)) . '_');
-        Schema::create('v2_stat_user', function (Blueprint $table) {
-            $table->increments('id');
-            $table->integer('user_id');
-            $table->integer('server_id');
-            $table->char('server_type', 11);
-            $table->decimal('server_rate', 10, 2);
-            $table->bigInteger('u');
-            $table->bigInteger('d');
-            $table->char('record_type', 2);
-            $table->integer('record_at');
-            $table->integer('created_at');
-            $table->integer('updated_at');
-            $table->unique(['server_rate', 'user_id', 'record_at']);
-        });
-        $this->beforeApplicationDestroyed(function () use ($connection) {
-            $connection->getSchemaBuilder()->dropIfExists('v2_stat_user');
-        });
+        $this->installSchema();
     }
 
-    /** 同一天同倍率的流量累加，不同倍率和不同日期的流量分别保存。 */
-    public function testTrafficAccumulatesByUserRateAndDate(): void
+    /** 仅五列全部相同才累加，历史汇总和其他明细不受影响。 */
+    public function testTrafficAccumulatesByUserDayNodeAndRate(): void
     {
         $this->travelTo(today()->setTime(12, 0));
         $today = today()->timestamp;
-        (new StatUserJob([7 => [10, 200]], ['id' => 17, 'rate' => '1'], 'v2node'))->handle();
-        (new StatUserJob([7 => [3, 40]], ['id' => 271, 'rate' => '1.00'], 'v2node'))->handle();
-        (new StatUserJob([7 => [5, 2]], ['id' => 8, 'rate' => '1.50'], 'v2node'))->handle();
+        $this->insertTraffic();
+        $node = ['id' => 17, 'rate' => '1'];
+        (new StatUserJob([7 => [3, 40], 8 => [1, 0]], $node, 'v2node'))->handle();
+        (new StatUserJob([7 => [4, 5]], $node, 'vmess'))->handle();
+        (new StatUserJob([7 => [6, 7]], ['id' => 17, 'rate' => '1.50'], 'v2node'))->handle();
         $this->travel(1)->day();
-        (new StatUserJob([7 => [1, 4]], ['id' => 17, 'rate' => '1'], 'v2node'))->handle();
+        (new StatUserJob([7 => [1, 4]], $node, 'v2node'))->handle();
 
-        $this->assertDatabaseCount('v2_stat_user', 3);
-        $this->assertDatabaseHas('v2_stat_user', [
-            'user_id' => 7, 'record_at' => $today, 'server_rate' => 1, 'u' => 13, 'd' => 240,
-        ]);
-        $this->assertDatabaseHas('v2_stat_user', [
-            'user_id' => 7, 'record_at' => $today, 'server_rate' => 1.5, 'u' => 5, 'd' => 2,
-        ]);
-        $this->assertDatabaseHas('v2_stat_user', [
-            'user_id' => 7, 'record_at' => today()->timestamp, 'server_rate' => 1, 'u' => 1, 'd' => 4,
-        ]);
+        $rows = DB::table('v2_stat_user')->orderBy('id')
+            ->get(['user_id', 'record_at', 'server_type', 'server_id', 'server_rate', 'u', 'd']);
+        $this->assertSame([
+            [7, $today, 'legacy', 0, '1.00', 10, 100],
+            [7, $today, 'v2node', 17, '1.00', 30, 140],
+            [7, $today, 'v2node', 23, '1.00', 33, 100],
+            [8, $today, 'v2node', 17, '1.00', 1, 0],
+            [7, $today, 'vmess', 17, '1.00', 4, 5],
+            [7, $today, 'v2node', 17, '1.50', 6, 7],
+            [7, today()->timestamp, 'v2node', 17, '1.00', 1, 4],
+        ], $rows->map(fn ($row) => array_values((array)$row))->all());
     }
 
-    /** 同倍率节点只累加流量，保留首次写入的节点信息。 */
-    public function testSameRateTrafficPreservesFirstServerInfo(): void
+    /** 乱序数据按用户排序后分两批写入，全程无需查询节点、用户或表结构。 */
+    public function testBatchWritesWithoutLookups(): void
     {
-        (new StatUserJob([7 => [10, 200]], ['id' => 17, 'rate' => '1'], 'vmess'))->handle();
-        (new StatUserJob([7 => [3, 40]], ['id' => 271, 'rate' => '1.00'], 'trojan'))->handle();
+        $data = array_reverse(array_fill(1, 501, [1, 2]), true);
+        DB::enableQueryLog();
+        (new StatUserJob($data, ['id' => 1, 'rate' => 1], 'v2node'))->handle();
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
 
-        $this->assertDatabaseCount('v2_stat_user', 1);
-        $this->assertDatabaseHas('v2_stat_user', [
-            'user_id' => 7, 'server_id' => 17, 'server_type' => 'vmess', 'u' => 13, 'd' => 240,
-        ]);
+        $this->assertCount(2, $queries);
+        foreach ($queries as $query) {
+            $this->assertStringContainsString('on duplicate key update', strtolower($query['query']));
+        }
+        $this->assertSame(range(1, 501), DB::table('v2_stat_user')->orderBy('id')->pluck('user_id')->all());
+    }
+
+    /** 核对定点计费、零倍率和单向用量，区分实际用量排行和仪表盘计费排行。 */
+    public function testActualAndBilledBytes(): void
+    {
+        $this->travelTo(today()->setTime(12, 0));
+        $gib = 1024 ** 3;
+        foreach ([
+            ['1.00', 7, 10 * $gib, 0],
+            ['2.00', 7, 0, 10 * $gib],
+            ['0', 8, 123, 0],
+            ['0.29', 9, 0, 100],
+            ['0.50', 10, 0, 1],
+        ] as [$rate, $user, $up, $down]) {
+            (new StatUserJob([$user => [$up, $down]], ['id' => 17, 'rate' => $rate], 'v2node'))->handle();
+        }
+
+        $totals = DB::table('v2_stat_user')->groupBy('user_id')
+            ->selectRaw('user_id, SUM(u + d) AS actual, SUM((u + d) * server_rate) AS billed')
+            ->get()->keyBy('user_id');
+        $this->assertSame((string)(20 * $gib), $totals[7]->actual);
+        $this->assertSame((30 * $gib) . '.00', $totals[7]->billed);
+        $this->assertSame('123', $totals[8]->actual);
+        $this->assertSame('0.00', $totals[8]->billed);
+        $this->assertSame('29.00', $totals[9]->billed);
+        $this->assertSame('0.50', $totals[10]->billed);
+
+        $stats = new StatisticalService();
+        $stats->setStartAt(today()->timestamp);
+        $stats->setEndAt(today()->addDay()->timestamp);
+        $ranking = $stats->getRanking('user_consumption_rank');
+        $this->assertSame([7, 8, 9, 10], $ranking->pluck('user_id')->all());
+        $this->assertSame($totals[7]->actual, $ranking->first()->total);
+
+        $dashboard = (new StatController())->getUserTodayRank()['data'];
+        $this->assertSame([7, 9, 10, 8], array_column($dashboard, 'user_id'));
+        $this->assertEquals(30, $dashboard[0]['total']);
     }
 
     /** 第 501 条数据违反非空约束时，第一批的 500 条记录也必须回滚。 */
