@@ -73,6 +73,19 @@ class TrafficLogTest extends TrafficDatabaseTestCase
         $this->getJson(self::URL)->assertForbidden();
     }
 
+    /** 同一天混有月记录时，仅返回节点日明细和历史日汇总。 */
+    public function testOnlyDailyRecordsAreReturned(): void
+    {
+        $this->insertTraffic();
+        DB::table('v2_stat_user')->where('server_id', 23)->update(['record_type' => 'm']);
+
+        foreach ([self::URL, self::URL . '?range=7d', $this->custom('2026-12-02', '2026-12-03')] as $url) {
+            $rows = $this->getJson($url)->assertOk()->json('data');
+            $this->assertSame([27, 10], array_column($rows, 'u'));
+            $this->assertSame('legacy', $rows[1]['name_kind']);
+        }
+    }
+
     /** 月重置允许查询保留期内的旧日期，空结果仍提供完整的日期范围。 */
     public function testPlanAndInheritedResetMethods(): void
     {
