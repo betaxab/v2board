@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 abstract class TrafficDatabaseTestCase extends TestCase
@@ -41,6 +42,19 @@ abstract class TrafficDatabaseTestCase extends TestCase
                 DB::statement($statement);
             }
         }
+    }
+
+    /** 模拟已缓存的登录身份，保留用户路由的认证中间件。 */
+    protected function loginTrafficUser(): void
+    {
+        DB::table('v2_user')->insert([
+            'id' => 7, 'group_id' => 3, 'verification_status' => 2, 'email' => 'traffic@example.test',
+            'password' => 'unused', 'token' => 'sample', 'uuid' => 'sample', 'transfer_enable' => 1024,
+            'expired_at' => null, 'created_at' => 1, 'updated_at' => 1,
+        ]);
+        config(['cache.default' => 'array']);
+        Cache::forever('traffic-session', ['id' => 7]);
+        $this->withHeader('authorization', 'traffic-session');
     }
 
     /** 构造同一用户同一天同倍率的历史汇总和两条真实节点明细。 */
