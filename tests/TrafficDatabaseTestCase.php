@@ -57,6 +57,16 @@ abstract class TrafficDatabaseTestCase extends TestCase
         $this->withHeader('authorization', 'traffic-session');
     }
 
+    /** 缓存管理员登录态并返回当前配置下的节点流量查询地址。 */
+    protected function loginTrafficAdmin(): string
+    {
+        config(['cache.default' => 'array']);
+        Cache::forever('traffic-admin', ['id' => 1, 'is_admin' => 1]);
+        $this->withHeader('authorization', 'traffic-admin');
+        $path = config('v2board.secure_path', config('v2board.frontend_admin_path', hash('crc32b', config('app.key'))));
+        return "/api/v1/{$path}/stat/getNodeTraffic";
+    }
+
     /** 构造同一用户同一天同倍率的历史汇总和两条真实节点明细。 */
     protected function insertTraffic(): void
     {
