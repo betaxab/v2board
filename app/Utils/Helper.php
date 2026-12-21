@@ -2,10 +2,31 @@
 
 namespace App\Utils;
 use App\Models\User;
+use InvalidArgumentException;
 use Illuminate\Support\Facades\Cache;
 
 class Helper
 {
+    /** 校验用户和双向字节数，单向上报只补齐缺失的方向。 */
+    public static function trafficDirections(int|string $userId, mixed $bytes): array
+    {
+        if (!is_int($userId) || $userId <= 0 || !is_array($bytes) || !$bytes) {
+            throw new InvalidArgumentException('Invalid traffic entry.');
+        }
+
+        $pair = [0, 0];
+        foreach ($bytes as $direction => $value) {
+            if (is_string($value) && (string) (int) $value === $value) {
+                $value = (int) $value;
+            }
+            if (!isset($pair[$direction]) || !is_int($value) || $value < 0) {
+                throw new InvalidArgumentException('Invalid traffic bytes.');
+            }
+            $pair[$direction] = $value;
+        }
+        return $pair;
+    }
+
     public static function uuidToBase64($uuid, $length)
     {
         return base64_encode(substr($uuid, 0, $length));

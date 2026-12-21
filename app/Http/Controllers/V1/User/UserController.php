@@ -15,13 +15,14 @@ use App\Models\User;
 use App\Services\AuthService;
 use App\Services\OrderService;
 use App\Services\PlanService;
+use App\Services\TrafficService;
 use App\Services\UserService;
 use App\Utils\CacheKey;
 use App\Utils\Helper;
-use App\Utils\TrafficPosting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class UserController extends Controller
 {
@@ -89,7 +90,7 @@ class UserController extends Controller
         ]);
     }
 
-    public function newPeriod(Request $request) 
+    public function newPeriod(Request $request, TrafficService $traffic)
     {
         if (!config('v2board.allow_new_period', 0)) {
             abort(500, __('Renewal is not allowed'));
@@ -103,7 +104,7 @@ class UserController extends Controller
             if ($user->u + $user->d < $user->transfer_enable * 0.9) {
                 abort(500, __('Traffic usage must reach 90% before starting a new cycle'));
             }
-            TrafficPosting::guard($user);
+            $traffic->guard($user);
             $userService = new UserService();
             $reset_day = $userService->getResetDay($user);
             if ($reset_day === null) {
@@ -134,8 +135,8 @@ class UserController extends Controller
                 $reset_day = $reset_period;
             }
             if ($user->expired_at !== null && ($reset_period + 1) * 86400 < $user->expired_at - time()) {
-                $order = OrderService::recordTrafficReset($user, OrderService::TYPE_NEW_PERIOD);
-                TrafficPosting::reset($user, $order);
+                OrderService::recordTrafficReset($user, OrderService::TYPE_NEW_PERIOD);
+                $traffic->reset($user);
                 $user->expired_at -= $reset_day * 86400;
                 if (!$user->save()) {
                     throw new \Exception(__('Save failed'));
@@ -150,11 +151,14 @@ class UserController extends Controller
             ]);
         } catch (\Throwable $e) {
             DB::rollBack();
-            abort(500, $e->getMessage());
+            if ($e instanceof HttpExceptionInterface) {
+                throw $e;
+            }
+            abort(500, __('Save failed'));
         }
     }
 
-    public function redeemgiftcard(UserRedeemGiftCard $request)
+    public function redeemgiftcard(UserRedeemGiftCard $request, TrafficService $traffic)
     {
         DB::beginTransaction();
 
@@ -163,7 +167,7 @@ class UserController extends Controller
             if (!$user) {
                 abort(500, __('The user does not exist'));
             }
-            TrafficPosting::guard($user);
+            $traffic->guard($user);
             $giftcard_input = $request->giftcard;
             $giftcard = Giftcard::where('code', $giftcard_input)->lockForUpdate()->first();
 
@@ -186,7 +190,7 @@ class UserController extends Controller
                 }
             }
 
-            $usedUserIds = TrafficPosting::redemptions($giftcard);
+            $usedUserIds = $giftcard->redemptions();
             if (in_array($user->id, $usedUserIds)) {
                 abort(500, __('The gift card has already been used by this user'));
             }
@@ -213,7 +217,7 @@ class UserController extends Controller
                     $user->transfer_enable += $giftcard->value * 1073741824;
                     break;
                 case 4:
-                    TrafficPosting::reset($user, card: $giftcard);
+                    $traffic->reset($user);
                     break;
                 case 5:
                     if ($user->plan_id == null || ($user->expired_at !== null && $user->expired_at < $currentTime)) {
@@ -222,7 +226,7 @@ class UserController extends Controller
                         $user->group_id = $plan->group_id;
                         $user->transfer_enable = $plan->transfer_enable * 1073741824;
                         $user->device_limit = $plan->device_limit;
-                        TrafficPosting::reset($user, card: $giftcard);
+                        $traffic->reset($user);
                         if($giftcard->value == 0) {
                             $user->expired_at = null;
                         } else {
@@ -253,7 +257,10 @@ class UserController extends Controller
             ]);
         } catch (\Throwable $e) {
             DB::rollBack();
-            abort(500, $e->getMessage());
+            if ($e instanceof HttpExceptionInterface) {
+                throw $e;
+            }
+            abort(500, __('Save failed'));
         }
     }
 

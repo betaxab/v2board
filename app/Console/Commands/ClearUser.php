@@ -2,10 +2,10 @@
 
 namespace App\Console\Commands;
 
-use App\Utils\TrafficPosting;
-use Illuminate\Support\Facades\DB;
 use App\Models\User;
+use App\Services\UserService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 class ClearUser extends Command
 {
@@ -49,10 +49,7 @@ class ClearUser extends Command
             $count += DB::transaction(function () use ($users, $builder) {
                 $locked = (clone $builder)->whereIn('id', $users->modelKeys())
                     ->orderBy('id')->lockForUpdate()->get();
-                foreach ($locked as $user) {
-                    TrafficPosting::guard($user);
-                }
-                return User::whereIn('id', $locked->modelKeys())->delete();
+                return (new UserService())->clearUnused($locked);
             });
         });
         $this->info("已删除{$count}位没有任何数据的用户");

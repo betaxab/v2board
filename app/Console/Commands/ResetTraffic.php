@@ -8,7 +8,7 @@ use App\Models\User;
 use App\Services\OrderService;
 use App\Services\PlanService;
 use App\Services\TelegramService;
-use App\Utils\TrafficPosting;
+use App\Services\TrafficService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -16,6 +16,12 @@ class ResetTraffic extends Command
 {
     protected $signature = 'reset:traffic';
     protected $description = '流量清空';
+
+    /** 分块重置时复用流量服务。 */
+    public function __construct(private readonly TrafficService $traffic = new TrafficService())
+    {
+        parent::__construct();
+    }
 
     /** 按套餐重置规则筛选有效订阅，任务中的所有判断使用同一时间。 */
     public function handle(): void
@@ -57,14 +63,14 @@ class ResetTraffic extends Command
                 $this->retryTransaction(function () use ($builder, $candidate, $eligible, $dayStart, $dayEnd) {
                     $user = (clone $builder)->where('id', $candidate->id)->lockForUpdate()->first();
                     if (!$user || ($eligible && !$eligible($user))) return;
-                    TrafficPosting::guard($user);
+                    $this->traffic->guard($user);
                     if (Order::where('user_id', $user->id)
                         ->where('type', OrderService::TYPE_AUTO_RESET)
                         ->where('created_at', '>=', $dayStart)
                         ->where('created_at', '<', $dayEnd)
                         ->exists()) return;
-                    $order = OrderService::recordTrafficReset($user, OrderService::TYPE_AUTO_RESET);
-                    TrafficPosting::reset($user, $order);
+                    OrderService::recordTrafficReset($user, OrderService::TYPE_AUTO_RESET);
+                    $this->traffic->reset($user);
                     if (!$user->save()) {
                         throw new \RuntimeException('Failed to reset traffic');
                     }

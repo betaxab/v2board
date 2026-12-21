@@ -7,7 +7,6 @@ use App\Models\Order;
 use App\Models\Plan;
 use App\Models\User;
 use App\Utils\Helper;
-use App\Utils\TrafficPosting;
 use Illuminate\Support\Facades\DB;
 
 class OrderService
@@ -62,7 +61,7 @@ class OrderService
         DB::transaction(function () use ($order) {
             $this->user = User::lockForUpdate()->findOrFail($order->user_id);
             if ((int) $order->type !== 9) {
-                TrafficPosting::guard($this->user);
+                (new TrafficService())->guard($this->user);
             }
             $current = Order::where('user_id', $this->user->id)->lockForUpdate()->findOrFail($order->id);
             if ((int) $current->status !== 1) {
@@ -117,7 +116,7 @@ class OrderService
         $this->setSpeedLimit($plan->speed_limit);
 
         if ($this->resetsTraffic) {
-            TrafficPosting::reset($this->user, $order);
+            (new TrafficService())->reset($this->user);
         }
     }
 

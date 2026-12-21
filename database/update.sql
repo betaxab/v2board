@@ -842,3 +842,6 @@ ALTER TABLE `v2_plan`
     ADD `daily_unit_price` int(11) NULL AFTER `capacity_limit`;
 ALTER TABLE `v2_plan`
     ADD `transfer_unit_price` int(11) NULL AFTER `daily_unit_price`;
+
+ALTER TABLE `v2_user`
+    ADD `traffic_reset_seq` bigint unsigned NOT NULL DEFAULT 0 COMMENT '最近一次流量重置序号' AFTER `d`;

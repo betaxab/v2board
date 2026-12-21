@@ -4,6 +4,16 @@ namespace App\Utils;
 
 class CacheKey
 {
+    // 流量队列和落库任务共用的 Redis 原始键，保留已有前缀和历史数据。
+    public const TRAFFIC_SEQUENCE = 'v2board_traffic_sequence';
+    public const TRAFFIC_PENDING = 'v2board_traffic_pending';
+    public const TRAFFIC_CURSOR = 'v2board_traffic_cursor';
+    public const TRAFFIC_ACTIVE = 'v2board_traffic_posting';
+    public const TRAFFIC_ATTEMPTS = 'v2board_traffic_attempts';
+    public const TRAFFIC_DONE_PREFIX = 'v2board_traffic_done_';
+    public const TRAFFIC_LEGACY_UPLOAD = 'v2board_upload_traffic';
+    public const TRAFFIC_LEGACY_DOWNLOAD = 'v2board_download_traffic';
+
     CONST KEYS = [
         'EMAIL_VERIFY_CODE' => '邮箱验证码',
         'LAST_SEND_EMAIL_VERIFY_TIMESTAMP' => '最后一次发送邮箱验证码时间',

@@ -2,20 +2,26 @@
 
 namespace App\Console\Commands;
 
-use App\Utils\TrafficBatch;
-use App\Utils\TrafficPosting;
+use App\Services\TrafficService;
+use App\Utils\CacheKey;
 use Brick\Math\BigInteger;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use OverflowException;
 use Throwable;
-use UnexpectedValueException;
 
 class TrafficUpdate extends Command
 {
     protected $signature = 'traffic:update {--inspect : Inspect pending traffic without posting}';
     protected $description = '流量更新任务';
+
+    /** 调度和只读检查共用流量服务。 */
+    public function __construct(private readonly TrafficService $traffic = new TrafficService())
+    {
+        parent::__construct();
+    }
 
     /** 每次先收尾未确认事务，再按上报数和用户数限制单笔事务。 */
     public function handle(): int
@@ -24,22 +30,29 @@ class TrafficUpdate extends Command
             if ($this->option('inspect')) {
                 return $this->inspect();
             }
-            TrafficBatch::sequence();
-            if (Redis::exists('v2board_upload_traffic') || Redis::exists('v2board_download_traffic')) {
-                $this->error('Legacy traffic must be drained before posting.');
+            $this->traffic->sequence();
+            if (Redis::exists(CacheKey::TRAFFIC_LEGACY_UPLOAD) || Redis::exists(CacheKey::TRAFFIC_LEGACY_DOWNLOAD)) {
+                $this->failure('Legacy traffic must be drained before posting.');
                 return self::FAILURE;
             }
 
-            TrafficPosting::recover();
-            TrafficPosting::recoverResets();
+            $recovery = $this->traffic->recover();
+            if ($recovery) {
+                $result = $recovery['committed'] ? 'confirmed' : 'retry';
+                foreach ($recovery['members'] as $id => $sequence) {
+                    $message = "Recovered batch {$id} seq={$sequence} result={$result}";
+                    Log::channel('daily')->info($message);
+                    $this->line($message);
+                }
+            }
             $group = [];
             $size = 0;
             $failed = false;
             $invalid = function (string $id) use (&$failed) {
-                $this->error("Invalid traffic batch: {$id}");
+                $this->failure("Invalid traffic batch: {$id}");
                 $failed = true;
             };
-            foreach (TrafficBatch::pending(invalid: $invalid) as $id => $batch) {
+            foreach ($this->traffic->pending(invalid: $invalid) as $id => $batch) {
                 $count = count($batch['users']);
                 if ($group && ($size + $count > 10000 || count($group) >= 16)) {
                     if (!$this->post($group)) {
@@ -55,26 +68,33 @@ class TrafficUpdate extends Command
                 $failed = true;
             }
 
-            $remaining = TrafficBatch::pendingCount();
+            $remaining = $this->traffic->pendingCount();
             $this->line("Pending traffic batches: {$remaining}");
             return $failed || $remaining ? self::FAILURE : self::SUCCESS;
         } catch (Throwable $e) {
-            $this->error('Traffic update interrupted: ' . class_basename($e));
+            $this->failure('Traffic update interrupted: ' . class_basename($e));
             return self::FAILURE;
         }
     }
 
-    /** 仅拆分已明确回滚的数据错误，连接异常或提交结果未知时留给自动恢复。 */
+    /** 调度会丢弃标准输出，故障摘要另外写入文件，避免依赖数据库日志。 */
+    private function failure(string $message): void
+    {
+        $this->error($message);
+        Log::channel('daily')->error($message);
+    }
+
+    /** 仅拆分已明确回滚的流量溢出批次，连接异常或提交结果未知时留给自动恢复。 */
     private function post(array $group): bool
     {
         $attempts = [];
         foreach ($group as $id => $batch) {
-            $attempts[$id] = TrafficBatch::attempt($id);
+            $attempts[$id] = $this->traffic->attempt($id);
         }
 
         try {
-            TrafficPosting::post($group);
-        } catch (UnexpectedValueException|OverflowException $e) {
+            $this->traffic->post($group);
+        } catch (OverflowException $e) {
             if (count($group) > 1) {
                 $success = true;
                 foreach ($group as $id => $batch) {
@@ -93,22 +113,38 @@ class TrafficUpdate extends Command
             throw $e;
         }
 
-        if ($this->output->isVerbose()) {
-            $this->reportGroup($group, $attempts, 'confirmed');
-        }
+        $this->reportGroup($group, $attempts, 'confirmed');
         return true;
+    }
+
+    /** 按方向精确汇总正文，允许多个用户的字节合计超出整数范围。 */
+    private function totals(array $users): array
+    {
+        $up = $down = BigInteger::zero();
+        foreach ($users as [$upload, $download]) {
+            $up = $up->plus($upload);
+            $down = $down->plus($download);
+        }
+        return [$up, $down];
     }
 
     /** 仅报告批次身份与总量，不打印 SQL、用户或原始上报。 */
     private function reportGroup(array $group, array $attempts, string $result): void
     {
         foreach ($group as $id => $batch) {
-            $up = $down = BigInteger::zero();
-            foreach ($batch['users'] as [$upload, $download]) {
-                $up = $up->plus($upload);
-                $down = $down->plus($download);
+            if ($result === 'confirmed' && $attempts[$id] === 1 && !$this->output->isVerbose()) {
+                continue;
             }
-            $this->line("Batch {$id} seq={$batch['seq']} attempt={$attempts[$id]} upload={$up} download={$down} {$result}");
+            [$up, $down] = $this->totals($batch['users']);
+            $line = "Batch {$id} seq={$batch['seq']} attempt={$attempts[$id]} upload={$up} download={$down} {$result}";
+            if ($result === 'confirmed') {
+                if ($attempts[$id] > 1) {
+                    Log::channel('daily')->info($line);
+                }
+                $this->line($line);
+            } else {
+                $this->failure($line);
+            }
         }
     }
 
@@ -117,24 +153,41 @@ class TrafficUpdate extends Command
     {
         $count = 0;
         $up = $down = BigInteger::zero();
-        foreach (TrafficBatch::pending() as $batch) {
-            $count++;
-            foreach ($batch['users'] as [$upload, $download]) {
-                $up = $up->plus($upload);
-                $down = $down->plus($download);
+        $members = null;
+        $states = array_fill_keys(['pending', 'recovering', 'cleanup'], [0, $up, $down]);
+        foreach ($this->traffic->pending() as $id => $batch) {
+            $members ??= $this->traffic->active()['members'] ?? [];
+            $seq = $batch['seq'];
+            $state = match (true) {
+                $this->traffic->completed($seq) => 'cleanup',
+                ($members[$id] ?? null) === $seq => 'recovering',
+                default => 'pending',
+            };
+            [$upload, $download] = $this->totals($batch['users']);
+            if ($this->output->isVerbose()) {
+                $attempt = $this->traffic->attemptCount($id);
+                $this->line("Batch {$id} seq={$seq} attempt={$attempt} upload={$upload} download={$download} {$state}");
             }
+            [$n, $u, $d] = $states[$state];
+            $states[$state] = [$n + 1, $u->plus($upload), $d->plus($download)];
+            $count++;
+            $up = $up->plus($upload);
+            $down = $down->plus($download);
         }
-        $remaining = TrafficBatch::pendingCount();
+        $remaining = $this->traffic->pendingCount();
         $this->line("Batches: {$count}, upload: {$up}, download: {$down}, pending: {$remaining}");
+        foreach ($states as $state => [$n, $u, $d]) {
+            $this->line(ucfirst($state) . ": {$n}, upload: {$u}, download: {$d}");
+        }
         $legacy = 0;
         $up = $down = BigInteger::zero();
-        foreach (TrafficBatch::legacy() as [$upload, $download]) {
+        foreach ($this->traffic->legacy() as [$upload, $download]) {
             $legacy++;
             $up = $up->plus($upload);
             $down = $down->plus($download);
         }
         $this->line("Legacy users: {$legacy}, upload: {$up}, download: {$down}");
-        if ($count || $remaining || $legacy || TrafficBatch::active() || TrafficBatch::resets()) {
+        if ($count || $remaining || $legacy || $this->traffic->active()) {
             $this->warn('Traffic pending. No usage was posted.');
             return self::FAILURE;
         }

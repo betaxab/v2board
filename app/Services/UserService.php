@@ -5,17 +5,28 @@ namespace App\Services;
 use App\Jobs\StatServerJob;
 use App\Jobs\StatUserJob;
 use App\Jobs\TrafficFetchJob;
+use App\Models\InviteCode;
 use App\Models\Order;
 use App\Models\Plan;
+use App\Models\Ticket;
+use App\Models\TicketMessage;
 use App\Models\User;
-use App\Utils\TrafficBatch;
+use App\Utils\Helper;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class UserService
 {
     public const USER_TYPE_NEW = 'new';
     public const USER_TYPE_OLD = 'old';
+
+    /** 用户操作与上报共用同一套流量周期规则。 */
+    public function __construct(private readonly TrafficService $traffic = new TrafficService())
+    {
+    }
 
     private function calcResetDayByMonthFirstDay()
     {
@@ -253,6 +264,70 @@ class UserService
             ->exists();
     }
 
+    /** 管理端仅更新主动提交的方向，双向用量真正清空时才推进周期。 */
+    public function update(User $user, array $params): void
+    {
+        if (!isset($params['u']) && !isset($params['d'])) {
+            $user->update($params);
+            return;
+        }
+
+        DB::transaction(function () use ($user, $params) {
+            $current = $this->traffic->lock($user->id);
+            $current->fill($params);
+            if ($current->isDirty(['u', 'd']) && (int) $current->u === 0 && (int) $current->d === 0) {
+                $this->traffic->reset($current);
+            }
+            if (!$current->save()) {
+                throw new RuntimeException('Unable to update traffic.');
+            }
+        });
+    }
+
+    /** 单删在事务内锁定用户，确认未决流量后清理关联数据。 */
+    public function delete(User $user): void
+    {
+        DB::transaction(function () use ($user) {
+            $current = $this->traffic->lock($user->id);
+            $this->deleteLockedUser($current);
+        });
+    }
+
+    /** 按管理端筛选条件分块加锁，整次批量删除共用一个事务。 */
+    public function deleteMatching(Builder $query): void
+    {
+        DB::transaction(function () use ($query) {
+            $query->lockForUpdate()->chunkById(200, function ($users) {
+                foreach ($users as $user) {
+                    $this->traffic->guard($user);
+                    $this->deleteLockedUser($user);
+                }
+            });
+        });
+    }
+
+    /** 仅清理已锁定并已完成流量判定的用户及其关联记录。 */
+    private function deleteLockedUser(User $user): void
+    {
+        (new AuthService($user))->removeAllSession();
+        Order::where('user_id', $user->id)->delete();
+        User::where('invite_user_id', $user->id)->update(['invite_user_id' => null]);
+        InviteCode::where('user_id', $user->id)->delete();
+        $tickets = Ticket::where('user_id', $user->id);
+        TicketMessage::whereIn('ticket_id', $tickets->pluck('id'))->delete();
+        $tickets->delete();
+        $user->delete();
+    }
+
+    /** 定时清理仅删除已在锁内复查的空账号，沿用批量删除语句。 */
+    public function clearUnused(Collection $users): int
+    {
+        foreach ($users as $user) {
+            $this->traffic->guard($user);
+        }
+        return User::whereIn('id', $users->modelKeys())->delete();
+    }
+
     /** 同一次上报的两个统计任务共用接收日，避免跨日执行错账。 */
     public function trafficFetch(array $server, string $protocol, array $data)
     {
@@ -263,10 +338,10 @@ class UserService
             // 两个统计任务也按固定下标读取上下行，单向上报在派发前补零。
             foreach ($data as $userId => $bytes) {
                 if (!is_array($bytes) || !isset($bytes[0], $bytes[1])) {
-                    $data[$userId] = TrafficBatch::directions($userId, $bytes);
+                    $data[$userId] = Helper::trafficDirections($userId, $bytes);
                 }
             }
-            TrafficFetchJob::dispatch($data, $server, $protocol, (string) Str::uuid(), TrafficBatch::nextSequence());
+            TrafficFetchJob::dispatch($data, $server, $protocol, (string) Str::uuid(), $this->traffic->nextSequence());
         } else {
             TrafficFetchJob::dispatch($data, $server, $protocol);
         }

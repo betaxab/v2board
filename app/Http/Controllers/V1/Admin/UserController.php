@@ -8,14 +8,10 @@ use App\Http\Requests\Admin\UserGenerate;
 use App\Http\Requests\Admin\UserSendMail;
 use App\Http\Requests\Admin\UserUpdate;
 use App\Jobs\SendEmailJob;
-use App\Models\InviteCode;
-use App\Models\Ticket;
-use App\Models\Order;
 use App\Models\Plan;
-use App\Models\TicketMessage;
 use App\Models\User;
-use App\Utils\TrafficPosting;
 use App\Services\AuthService;
+use App\Services\UserService;
 use App\Utils\Helper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -183,7 +179,7 @@ class UserController extends Controller
         }
 
         try {
-            TrafficPosting::edit($user, $params);
+            (new UserService())->update($user, $params);
         } catch (\Exception $e) {
             abort(500, '保存失败');
         }
@@ -351,17 +347,9 @@ class UserController extends Controller
         $builder = User::query();
         $this->filter($request, $builder);
 
-        DB::beginTransaction();
         try {
-            $builder->lockForUpdate()->chunkById(200, function ($users) {
-                foreach ($users as $user) {
-                    TrafficPosting::guard($user);
-                    $this->deleteUser($user);
-                }
-            });
-            DB::commit();
+            (new UserService())->deleteMatching($builder);
         } catch (\Exception $e) {
-            DB::rollBack();
             abort(500, '批量删除用户信息失败');
         }  
 
@@ -376,30 +364,14 @@ class UserController extends Controller
         if (!$user) {
             abort(500, '用户不存在');
         }
-        DB::beginTransaction();
         try {
-            $this->deleteUser(TrafficPosting::lock($user->id));
-            DB::commit();
+            (new UserService())->delete($user);
         } catch (\Exception $e) {
-            DB::rollBack();
             abort(500, '删除用户失败');
         }
 
         return response([
             'data' => true
         ]);
-    }
-
-    /** 仅清理已锁定并已完成流量判定的用户及其关联记录。 */
-    private function deleteUser(User $user): void
-    {
-        (new AuthService($user))->removeAllSession();
-        Order::where('user_id', $user->id)->delete();
-        User::where('invite_user_id', $user->id)->update(['invite_user_id' => null]);
-        InviteCode::where('user_id', $user->id)->delete();
-        $tickets = Ticket::where('user_id', $user->id);
-        TicketMessage::whereIn('ticket_id', $tickets->pluck('id'))->delete();
-        $tickets->delete();
-        $user->delete();
     }
 }

@@ -2,7 +2,8 @@
 
 namespace App\Jobs;
 
-use App\Utils\TrafficBatch;
+use App\Services\TrafficService;
+use App\Utils\Helper;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Bus\Queueable;
@@ -56,10 +57,10 @@ class TrafficFetchJob implements ShouldQueue
         // 整批换算成功后再写入，避免后续用户换算溢出时重试导致前面的用户重复扣量。
         $increments = [];
         foreach ($this->data as $userId => $bytes) {
-            [$upload, $download] = TrafficBatch::directions($userId, $bytes);
+            [$upload, $download] = Helper::trafficDirections($userId, $bytes);
             $increments[$userId] = [$billableBytes($upload), $billableBytes($download)];
         }
 
-        TrafficBatch::publish($this->batchId, $this->sequence, $increments);
+        (new TrafficService())->publish($this->batchId, $this->sequence, $increments);
     }
 }

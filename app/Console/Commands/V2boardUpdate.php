@@ -64,12 +64,20 @@ class V2boardUpdate extends Command
         return self::SUCCESS;
     }
 
-    /** 导入前允许尚未建表，导入后还需确认公开名称可留空并支持 emoji。 */
+    /** 导入前允许尚未建表，导入后核对用户重置序号和节点公开名称。 */
     private function checkTrafficSchema(bool $beforeImport): bool
     {
         try {
             if ($beforeImport) {
                 return !Schema::hasTable('v2_stat_user') || $this->hasDailyTrafficSchema();
+            }
+
+            $users = array_column(Schema::getColumns('v2_user'), null, 'name');
+            $sequence = $users['traffic_reset_seq'] ?? null;
+            if ($users && (!$sequence || $sequence['type_name'] !== 'bigint'
+                || !str_contains($sequence['type'], 'unsigned') || $sequence['nullable']
+                || (string) $sequence['default'] !== '0')) {
+                return false;
             }
 
             $columns = array_column(Schema::getColumns('v2_server_v2node'), null, 'name');

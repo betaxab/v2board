@@ -569,6 +569,7 @@ CREATE TABLE `v2_user` (
                            `t` int(11) NOT NULL DEFAULT '0',
                            `u` bigint(20) NOT NULL DEFAULT '0',
                            `d` bigint(20) NOT NULL DEFAULT '0',
+                           `traffic_reset_seq` bigint unsigned NOT NULL DEFAULT 0 COMMENT '最近一次流量重置序号',
                            `transfer_enable` bigint(20) NOT NULL DEFAULT '0',
                            `device_limit` int(11) DEFAULT NULL,
                            `banned` tinyint(1) NOT NULL DEFAULT '0',

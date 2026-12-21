@@ -6,8 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\GiftcardGenerate;
 use App\Models\Giftcard;
 use App\Utils\Helper;
-use App\Utils\TrafficBatch;
-use App\Utils\TrafficPosting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -103,26 +101,15 @@ class GiftcardController extends Controller
 
     public function drop(Request $request)
     {
-        $giftcardId = $request->input('id');
-        if (empty($giftcardId)) {
+        $giftcardId = filter_var($request->input('id'), FILTER_VALIDATE_INT);
+        if (!$giftcardId) {
             abort(400, '未找到礼品卡');
         }
 
         DB::transaction(function () use ($giftcardId) {
-            $resets = TrafficBatch::resets();
-            ksort($resets, SORT_NUMERIC);
-            foreach ($resets as $userId => $reset) {
-                if ($reset['card'] === (int) $giftcardId) {
-                    TrafficPosting::lock($userId);
-                }
-            }
             $giftcard = Giftcard::lockForUpdate()->find($giftcardId);
             if (!$giftcard) {
                 abort(404, '礼品卡不存在');
-            }
-            // 扫描后又有兑换先取得卡片锁时，保留兑换依据供自动判定。
-            if (in_array((int) $giftcardId, array_column(TrafficBatch::resets(), 'card'), true)) {
-                abort(409, '礼品卡兑换处理中');
             }
             if (!$giftcard->delete()) {
                 abort(500, '删除失败');
