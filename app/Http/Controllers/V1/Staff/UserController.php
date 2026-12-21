@@ -8,6 +8,7 @@ use App\Http\Requests\Staff\UserUpdate;
 use App\Jobs\SendEmailJob;
 use App\Models\Plan;
 use App\Models\User;
+use App\Utils\TrafficPosting;
 use Illuminate\Http\Request;
 
 class UserController extends Controller
@@ -52,7 +53,7 @@ class UserController extends Controller
         }
 
         try {
-            $user->update($params);
+            TrafficPosting::edit($user, $params);
         } catch (\Exception $e) {
             abort(500, '保存失败');
         }

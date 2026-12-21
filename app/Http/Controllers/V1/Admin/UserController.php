@@ -14,6 +14,7 @@ use App\Models\Order;
 use App\Models\Plan;
 use App\Models\TicketMessage;
 use App\Models\User;
+use App\Utils\TrafficPosting;
 use App\Services\AuthService;
 use App\Utils\Helper;
 use Illuminate\Http\Request;
@@ -182,7 +183,7 @@ class UserController extends Controller
         }
 
         try {
-            $user->update($params);
+            TrafficPosting::edit($user, $params);
         } catch (\Exception $e) {
             abort(500, '保存失败');
         }
@@ -347,26 +348,17 @@ class UserController extends Controller
 
     public function allDel(Request $request)
     {
-        $sortType = in_array($request->input('sort_type'), ['ASC', 'DESC']) ? $request->input('sort_type') : 'DESC';
-        $sort = $request->input('sort') ? $request->input('sort') : 'created_at';
-        $builder = User::orderBy($sort, $sortType);
+        $builder = User::query();
         $this->filter($request, $builder);
 
         DB::beginTransaction();
         try {
-            $builder->each(function ($user){
-                $authService = new AuthService($user);
-                $authService->removeAllSession();
-                Order::where('user_id', $user->id)->delete();
-                InviteCode::where('user_id', $user->id)->delete();
-                $tickets = Ticket::where('user_id', $user->id)->get();
-                foreach($tickets as $ticket) {
-                    TicketMessage::where('ticket_id', $ticket->id)->delete();
+            $builder->lockForUpdate()->chunkById(200, function ($users) {
+                foreach ($users as $user) {
+                    TrafficPosting::guard($user);
+                    $this->deleteUser($user);
                 }
-                Ticket::where('user_id', $user->id)->delete();
-                User::where('invite_user_id', $user->id)->update(['invite_user_id' => null]);
             });
-            $builder->delete();
             DB::commit();
         } catch (\Exception $e) {
             DB::rollBack();
@@ -386,19 +378,7 @@ class UserController extends Controller
         }
         DB::beginTransaction();
         try {
-            $authService = new AuthService($user);
-            $authService->removeAllSession();
-            Order::where('user_id', $request->input('id'))->delete();
-            User::where('invite_user_id', $request->input('id'))->update(['invite_user_id' => null]);
-            InviteCode::where('user_id', $request->input('id'))->delete();
-            
-            $tickets = Ticket::where('user_id', $request->input('id'))->get();
-            foreach($tickets as $ticket) {
-                TicketMessage::where('ticket_id', $ticket->id)->delete();
-            }
-            Ticket::where('user_id', $request->input('id'))->delete();
-    
-            $user->delete();
+            $this->deleteUser(TrafficPosting::lock($user->id));
             DB::commit();
         } catch (\Exception $e) {
             DB::rollBack();
@@ -408,5 +388,18 @@ class UserController extends Controller
         return response([
             'data' => true
         ]);
+    }
+
+    /** 仅清理已锁定并已完成流量判定的用户及其关联记录。 */
+    private function deleteUser(User $user): void
+    {
+        (new AuthService($user))->removeAllSession();
+        Order::where('user_id', $user->id)->delete();
+        User::where('invite_user_id', $user->id)->update(['invite_user_id' => null]);
+        InviteCode::where('user_id', $user->id)->delete();
+        $tickets = Ticket::where('user_id', $user->id);
+        TicketMessage::whereIn('ticket_id', $tickets->pluck('id'))->delete();
+        $tickets->delete();
+        $user->delete();
     }
 }

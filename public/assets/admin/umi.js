@@ -22388,6 +22388,7 @@
                 }
             }
             show() {
+                this.editedTraffic = new Set;
                 this.props.userId && this.setState({
                     visible: !0
                 }, ()=>{
@@ -22402,6 +22403,7 @@
                 )
             }
             hide() {
+                this.editedTraffic.clear();
                 this.setState({
                     visible: !1
                 }, ()=>{
@@ -22415,6 +22417,7 @@
                 )
             }
             formChange(e, t) {
+                if ("u" === e || "d" === e) this.editedTraffic.add(e);
                 this.props.dispatch({
                     type: "user/setState",
                     payload: {
@@ -22426,6 +22429,8 @@
             }
             submit() {
                 var e = f()({}, this.props.user.user);
+                if (!this.editedTraffic.has("u")) delete e.u;
+                if (!this.editedTraffic.has("d")) delete e.d;
                 this.props.dispatch({
                     type: "user/update",
                     params: e,
@@ -81912,8 +81917,8 @@
                                     });
                                 case 2:
                                     return n.transfer_enable = 1073741824 * n.transfer_enable,
-                                    n.u = Math.round(1073741824 * n.u),
-                                    n.d = Math.round(1073741824 * n.d),
+                                    void 0 !== n.u && (n.u = Math.round(1073741824 * n.u)),
+                                    void 0 !== n.d && (n.d = Math.round(1073741824 * n.d)),
                                     n.balance = Math.round(100 * n.balance),
                                     n.commission_balance = Math.round(100 * n.commission_balance),
                                     n.invite_user && delete n.invite_user,

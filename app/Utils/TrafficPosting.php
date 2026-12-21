@@ -65,6 +65,26 @@ final class TrafficPosting
         return $user;
     }
 
+    /** 管理端仅更新主动提交的方向，双向用量真正清空时才推进周期。 */
+    public static function edit(User $user, array $params): void
+    {
+        if (!isset($params['u']) && !isset($params['d'])) {
+            $user->update($params);
+            return;
+        }
+
+        DB::transaction(function () use ($user, $params) {
+            $current = self::lock($user->id);
+            $current->fill($params);
+            if ((int) $current->u === 0 && (int) $current->d === 0) {
+                self::reset($current);
+            }
+            if (!$current->save()) {
+                throw new RuntimeException('Unable to update traffic.');
+            }
+        });
+    }
+
     /** 在原业务事务内登记清零，保留清零前的值供提交结果判定。 */
     public static function reset(User $user, ?Order $order = null, ?Giftcard $card = null): void
     {

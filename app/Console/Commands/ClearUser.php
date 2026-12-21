@@ -2,7 +2,8 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Ticket;
+use App\Utils\TrafficPosting;
+use Illuminate\Support\Facades\DB;
 use App\Models\User;
 use Illuminate\Console\Command;
 
@@ -43,9 +44,17 @@ class ClearUser extends Command
             ->where('transfer_enable', 0)
             ->where('expired_at', 0)
             ->where('last_login_at', NULL);
-        $count = $builder->count();
-        if ($builder->delete()) {
-            $this->info("已删除{$count}位没有任何数据的用户");
-        }
+        $count = 0;
+        $builder->chunkById(200, function ($users) use ($builder, &$count) {
+            $count += DB::transaction(function () use ($users, $builder) {
+                $locked = (clone $builder)->whereIn('id', $users->modelKeys())
+                    ->orderBy('id')->lockForUpdate()->get();
+                foreach ($locked as $user) {
+                    TrafficPosting::guard($user);
+                }
+                return User::whereIn('id', $locked->modelKeys())->delete();
+            });
+        });
+        $this->info("已删除{$count}位没有任何数据的用户");
     }
 }
