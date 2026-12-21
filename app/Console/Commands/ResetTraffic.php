@@ -2,122 +2,61 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Plan;
-use App\Utils\TrafficPosting;
 use App\Models\Order;
+use App\Models\Plan;
+use App\Models\User;
 use App\Services\OrderService;
 use App\Services\PlanService;
-use Illuminate\Console\Command;
-use App\Models\User;
-use Illuminate\Support\Facades\DB;
 use App\Services\TelegramService;
+use App\Utils\TrafficPosting;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 class ResetTraffic extends Command
 {
-    protected $builder;
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
     protected $signature = 'reset:traffic';
-
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
     protected $description = '流量清空';
 
-    /**
-     * Create a new command instance.
-     *
-     * @return void
-     */
-    public function __construct()
+    /** 按套餐重置规则筛选有效订阅，任务中的所有判断使用同一时间。 */
+    public function handle(): void
     {
-        parent::__construct();
-        $this->builder = User::where('expired_at', '!=', NULL)
-            ->where('expired_at', '>', time());
-    }
-
-    /**
-     * Execute the console command.
-     *
-     * @return mixed
-     */
-    public function handle()
-    {
+        $now = now();
         $plans = Plan::whereNotIn('id', PlanService::trialPlans()->select('id'))
             ->get(['id', 'reset_traffic_method'])
             ->groupBy(fn ($plan) => $plan->reset_traffic_method ?? config('v2board.reset_traffic_method', 0));
 
         foreach ($plans as $method => $group) {
-            $users = (clone $this->builder)->whereIn('plan_id', $group->pluck('id'));
-            match ((int) $method) {
-                0 => $this->resetByMonthFirstDay($users),
-                1 => $this->resetByExpireDay($users),
-                3 => $this->resetByYearFirstDay($users),
-                4 => $this->resetByExpireYear($users),
-                default => null,
+            $eligible = match ((int) $method) {
+                0 => $now->day === 1,
+                1 => static function (User $user) use ($now) {
+                    $day = (int) date('d', $user->expired_at);
+                    return min($day, $now->daysInMonth) === $now->day
+                        && $now->timestamp < $user->expired_at - 2160000;
+                },
+                3 => $now->format('md') === '0101',
+                4 => static fn (User $user) => date('m-d', $user->expired_at) === $now->format('m-d'),
+                default => false,
             };
-        }
-    }
-
-    private function resetByExpireYear($builder): void
-    {
-        $users = [];
-        foreach ($builder->get() as $item) {
-            $expireDay = date('m-d', $item->expired_at);
-            $today = date('m-d');
-            if ($expireDay === $today) {
-                array_push($users, $item->id);
+            if ($eligible === false) {
+                continue;
             }
-        }
-        $this->resetUsers((clone $builder)->whereIn('id', $users));
-    }
-
-    private function resetByYearFirstDay($builder): void
-    {
-        if ((string)date('md') === '0101') {
-            $this->resetUsers($builder);
+            $users = User::where('expired_at', '>', $now->timestamp)->whereIn('plan_id', $group->pluck('id'));
+            $this->resetUsers($users, $eligible === true ? null : $eligible, $now);
         }
     }
 
-    private function resetByMonthFirstDay($builder): void
+    /** 分块筛选后在锁内复查到期日，防止期间的续费改变重置资格。 */
+    private function resetUsers($builder, ?callable $eligible = null, $now = null): void
     {
-        if ((string)date('d') === '01') {
-            $this->resetUsers($builder);
-        }
-    }
-
-    private function resetByExpireDay($builder): void
-    {
-        $lastDay = date('t');
-        $users = [];
-        $today = date('d');
-        foreach ($builder->get() as $item) {
-            $expireDay = date('d', $item->expired_at);
-
-            if (($expireDay === $today) ||(($today === $lastDay) && $expireDay >= $lastDay)) {
-                if (time() < $item->expired_at - 2160000) {
-                    array_push($users, $item->id);
-                }
-            }
-
-        }
-        $this->resetUsers((clone $builder)->whereIn('id', $users));
-    }
-
-    private function resetUsers($builder): void
-    {
-        $dayStart = strtotime('today');
-        $dayEnd = strtotime('tomorrow', $dayStart);
-        $builder->chunkById(500, function ($users) use ($builder, $dayStart, $dayEnd) {
+        $today = ($now ?? now())->copy()->startOfDay();
+        $dayStart = $today->timestamp;
+        $dayEnd = $today->addDay()->timestamp;
+        $builder->chunkById(500, function ($users) use ($builder, $eligible, $dayStart, $dayEnd) {
             foreach ($users as $candidate) {
-                $this->retryTransaction(function () use ($builder, $candidate, $dayStart, $dayEnd) {
+                if ($eligible && !$eligible($candidate)) continue;
+                $this->retryTransaction(function () use ($builder, $candidate, $eligible, $dayStart, $dayEnd) {
                     $user = (clone $builder)->where('id', $candidate->id)->lockForUpdate()->first();
-                    if (!$user) return;
+                    if (!$user || ($eligible && !$eligible($user))) return;
                     TrafficPosting::guard($user);
                     if (Order::where('user_id', $user->id)
                         ->where('type', OrderService::TYPE_AUTO_RESET)
