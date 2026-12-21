@@ -10,7 +10,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Redis;
 use RuntimeException;
 
 class TrafficFetchJob implements ShouldQueue
@@ -43,8 +42,7 @@ class TrafficFetchJob implements ShouldQueue
             return;
         }
 
-        $batched = $this->batchId !== null || $this->sequence !== null || config('queue.traffic_batches', false);
-        if ($batched && ($this->batchId === null || $this->sequence === null)) {
+        if ($this->batchId === null || $this->sequence === null) {
             throw new RuntimeException('Missing traffic batch identity.');
         }
 
@@ -58,18 +56,10 @@ class TrafficFetchJob implements ShouldQueue
         // 整批换算成功后再写入，避免后续用户换算溢出时重试导致前面的用户重复扣量。
         $increments = [];
         foreach ($this->data as $userId => $bytes) {
-            [$upload, $download] = $batched ? TrafficBatch::directions($userId, $bytes) : $bytes;
+            [$upload, $download] = TrafficBatch::directions($userId, $bytes);
             $increments[$userId] = [$billableBytes($upload), $billableBytes($download)];
         }
 
-        if ($batched) {
-            TrafficBatch::publish($this->batchId, $this->sequence, $increments);
-            return;
-        }
-
-        foreach ($increments as $userId => [$upload, $download]) {
-            Redis::hincrby('v2board_upload_traffic', $userId, $upload);
-            Redis::hincrby('v2board_download_traffic', $userId, $download);
-        }
+        TrafficBatch::publish($this->batchId, $this->sequence, $increments);
     }
 }

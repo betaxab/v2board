@@ -11,7 +11,6 @@ use Illuminate\Console\Command;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use App\Services\TelegramService;
-use Illuminate\Support\Facades\Redis;
 
 class ResetTraffic extends Command
 {
@@ -49,8 +48,6 @@ class ResetTraffic extends Command
      */
     public function handle()
     {
-        ini_set('memory_limit', -1);
-        Redis::setex('traffic_reset_lock', 300, 1);
         $plans = Plan::whereNotIn('id', PlanService::trialPlans()->select('id'))
             ->get(['id', 'reset_traffic_method'])
             ->groupBy(fn ($plan) => $plan->reset_traffic_method ?? config('v2board.reset_traffic_method', 0));
@@ -65,7 +62,6 @@ class ResetTraffic extends Command
                 default => null,
             };
         }
-        Redis::del('traffic_reset_lock');
     }
 
     private function resetByExpireYear($builder): void

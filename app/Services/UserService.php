@@ -259,7 +259,7 @@ class UserService
         ServerService::assertTrafficNode($server, $protocol);
         $recordAt = today()->timestamp;
 
-        if ($data && config('queue.traffic_batches', false)) {
+        if ($data) {
             // 两个统计任务也按固定下标读取上下行，单向上报在派发前补零。
             foreach ($data as $userId => $bytes) {
                 if (!is_array($bytes) || !isset($bytes[0], $bytes[1])) {
