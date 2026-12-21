@@ -18,6 +18,7 @@ use App\Services\PlanService;
 use App\Services\UserService;
 use App\Utils\CacheKey;
 use App\Utils\Helper;
+use App\Utils\TrafficPosting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -102,6 +103,7 @@ class UserController extends Controller
             if ($user->u + $user->d < $user->transfer_enable * 0.9) {
                 abort(500, __('Traffic usage must reach 90% before starting a new cycle'));
             }
+            TrafficPosting::guard($user);
             $userService = new UserService();
             $reset_day = $userService->getResetDay($user);
             if ($reset_day === null) {
@@ -132,25 +134,21 @@ class UserController extends Controller
                 $reset_day = $reset_period;
             }
             if ($user->expired_at !== null && ($reset_period + 1) * 86400 < $user->expired_at - time()) {
-                if (!$user->update(
-                    [
-                        'expired_at' => $user->expired_at - $reset_day * 86400,
-                        'u' => 0,
-                        'd' => 0
-                    ]
-                )) {
+                $order = OrderService::recordTrafficReset($user, OrderService::TYPE_NEW_PERIOD);
+                TrafficPosting::reset($user, $order);
+                $user->expired_at -= $reset_day * 86400;
+                if (!$user->save()) {
                     throw new \Exception(__('Save failed'));
                 }
             } else {
                 abort(500, __('You do not have enough time to renew your subscription'));
             }
 
-            OrderService::recordTrafficReset($user, OrderService::TYPE_NEW_PERIOD);
             DB::commit();
             return response([
                 'data' => true
             ]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             DB::rollBack();
             abort(500, $e->getMessage());
         }
@@ -161,12 +159,13 @@ class UserController extends Controller
         DB::beginTransaction();
 
         try {
-            $user = User::find($request->user['id']);
+            $user = User::lockForUpdate()->find($request->user['id']);
             if (!$user) {
                 abort(500, __('The user does not exist'));
             }
+            TrafficPosting::guard($user);
             $giftcard_input = $request->giftcard;
-            $giftcard = Giftcard::where('code', $giftcard_input)->first();
+            $giftcard = Giftcard::where('code', $giftcard_input)->lockForUpdate()->first();
 
             if (!$giftcard) {
                 abort(500, __('The gift card does not exist'));
@@ -187,17 +186,13 @@ class UserController extends Controller
                 }
             }
 
-            $usedUserIds = $giftcard->used_user_ids ? json_decode($giftcard->used_user_ids, true) : [];
-            if (!is_array($usedUserIds)) {
-                $usedUserIds = [];
-            }
-
+            $usedUserIds = TrafficPosting::redemptions($giftcard);
             if (in_array($user->id, $usedUserIds)) {
                 abort(500, __('The gift card has already been used by this user'));
             }
 
             $usedUserIds[] = $user->id;
-            $giftcard->used_user_ids = json_encode($usedUserIds);
+            $giftcard->used_user_ids = $usedUserIds;
 
             switch ($giftcard->type) {
                 case 1:
@@ -218,8 +213,7 @@ class UserController extends Controller
                     $user->transfer_enable += $giftcard->value * 1073741824;
                     break;
                 case 4:
-                    $user->u = 0;
-                    $user->d = 0;
+                    TrafficPosting::reset($user, card: $giftcard);
                     break;
                 case 5:
                     if ($user->plan_id == null || ($user->expired_at !== null && $user->expired_at < $currentTime)) {
@@ -228,8 +222,7 @@ class UserController extends Controller
                         $user->group_id = $plan->group_id;
                         $user->transfer_enable = $plan->transfer_enable * 1073741824;
                         $user->device_limit = $plan->device_limit;
-                        $user->u = 0;
-                        $user->d = 0;
+                        TrafficPosting::reset($user, card: $giftcard);
                         if($giftcard->value == 0) {
                             $user->expired_at = null;
                         } else {
@@ -258,7 +251,7 @@ class UserController extends Controller
                 'type' => $giftcard->type,
                 'value' => $giftcard->value
             ]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             DB::rollBack();
             abort(500, $e->getMessage());
         }

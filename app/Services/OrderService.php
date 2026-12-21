@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Plan;
 use App\Models\User;
 use App\Utils\Helper;
+use App\Utils\TrafficPosting;
 use Illuminate\Support\Facades\DB;
 
 class OrderService
@@ -25,6 +26,7 @@ class OrderService
     ];
     public $order;
     public $user;
+    private bool $resetsTraffic = false;
 
     public function __construct(Order $order)
     {
@@ -57,38 +59,37 @@ class OrderService
     {
         $order = $this->order;
         if (in_array((int)$order->type, self::TRAFFIC_RECORD_TYPES, true)) return;
-        $this->user = User::find($order->user_id);
-        if ($order->type == 9) {
-            DB::beginTransaction();
-            $this->user->balance += $order->total_amount + $this->getbounus($order->total_amount);
-
-            if (!$this->user->save()) {
-                DB::rollBack();
-                abort(500, '充值失败');
+        DB::transaction(function () use ($order) {
+            $this->user = User::lockForUpdate()->findOrFail($order->user_id);
+            if ((int) $order->type !== 9) {
+                TrafficPosting::guard($this->user);
             }
-            if (!Order::where('id', $order->id)->where('status', 1)->update(['status' => 3])) {
-                DB::rollBack();
+            $current = Order::where('user_id', $this->user->id)->lockForUpdate()->findOrFail($order->id);
+            if ((int) $current->status !== 1) {
                 return;
             }
-            DB::commit();
-            return;
-        }
 
-        $plan = Plan::find($order->plan_id);
-
-        if ($order->refund_amount) {
-            $this->user->balance = $this->user->balance + $order->refund_amount;
-        }
-        DB::beginTransaction();
-        if ($order->surplus_order_ids) {
-            try {
-                Order::whereIn('id', $order->surplus_order_ids)->update([
-                    'status' => 4
-                ]);
-            } catch (\Exception $e) {
-                DB::rollback();
-                abort(500, '开通失败');
+            if ((int) $current->type === 9) {
+                $this->user->balance += $current->total_amount + $this->getbounus($current->total_amount);
+            } else {
+                $this->applyPlan($current);
             }
+            if (!$this->user->save() || !Order::where('id', $current->id)->where('status', 1)->update(['status' => 3])) {
+                abort(500, $current->type == 9 ? '充值失败' : '开通失败');
+            }
+        });
+    }
+
+    /** 在已锁定的订单和用户上开通套餐，同一订单的多个清零事件只登记一次。 */
+    private function applyPlan(Order $order): void
+    {
+        $this->resetsTraffic = false;
+        $plan = Plan::findOrFail($order->plan_id);
+        if ($order->refund_amount) {
+            $this->user->balance += $order->refund_amount;
+        }
+        if ($order->surplus_order_ids) {
+            Order::whereIn('id', $order->surplus_order_ids)->update(['status' => 4]);
         }
         switch ((string)$order->period) {
             case 'onetime_price':
@@ -115,18 +116,10 @@ class OrderService
 
         $this->setSpeedLimit($plan->speed_limit);
 
-        if (!$this->user->save()) {
-            DB::rollBack();
-            abort(500, '开通失败');
+        if ($this->resetsTraffic) {
+            TrafficPosting::reset($this->user, $order);
         }
-        if (!Order::where('id', $order->id)->where('status', 1)->update(['status' => 3])) {
-            DB::rollBack();
-            return;
-        }
-
-        DB::commit();
     }
-
 
     public function setOrderType(User $user)
     {
@@ -288,7 +281,10 @@ class OrderService
         $order->status = 1;
         $order->paid_at = time();
         $order->callback_no = $callbackNo;
-        if (!$order->save()) return false;
+        // 迟到的支付通知不能把已开通的订单改回开通中。
+        if (!Order::where('id', $order->id)->where('status', 0)->update($order->getDirty())) {
+            return true;
+        }
         try {
             OrderHandleJob::dispatch($order->trade_no);
         } catch (\Exception $e) {
@@ -329,8 +325,7 @@ class OrderService
 
     private function buyByResetTraffic()
     {
-        $this->user->u = 0;
-        $this->user->d = 0;
+        $this->resetsTraffic = true;
     }
 
     private function buyByPeriod(Order $order, Plan $plan)

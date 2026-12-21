@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Plan;
+use App\Utils\TrafficPosting;
 use App\Models\Order;
 use App\Services\OrderService;
 use App\Services\PlanService;
@@ -50,67 +51,19 @@ class ResetTraffic extends Command
     {
         ini_set('memory_limit', -1);
         Redis::setex('traffic_reset_lock', 300, 1);
-        $resetMethods = Plan::select(
-            DB::raw("GROUP_CONCAT(`id`) as plan_ids"),
-            DB::raw("reset_traffic_method as method")
-        )
-            ->whereNotIn('id', PlanService::trialPlans()->select('id'))
-            ->groupBy('reset_traffic_method')
-            ->get()
-            ->toArray();
-        foreach ($resetMethods as $resetMethod) {
-            $planIds = explode(',', $resetMethod['plan_ids']);
-            switch (true) {
-                case ($resetMethod['method'] === NULL): {
-                    $resetTrafficMethod = config('v2board.reset_traffic_method', 0);
-                    $builder = with(clone($this->builder))->whereIn('plan_id', $planIds);
-                    switch ((int)$resetTrafficMethod) {
-                        // month first day
-                        case 0:
-                            $this->resetByMonthFirstDay($builder);
-                            break;
-                        // expire day
-                        case 1:
-                            $this->resetByExpireDay($builder);
-                            break;
-                        // no action
-                        case 2:
-                            break;
-                        // year first day
-                        case 3:
-                            $this->resetByYearFirstDay($builder);
-                            break;
-                        // year expire day
-                        case 4:
-                            $this->resetByExpireYear($builder);
-                            break;
-                    }
-                    break;
-                }
-                case ($resetMethod['method'] === 0): {
-                    $builder = with(clone($this->builder))->whereIn('plan_id', $planIds);
-                    $this->resetByMonthFirstDay($builder);
-                    break;
-                }
-                case ($resetMethod['method'] === 1): {
-                    $builder = with(clone($this->builder))->whereIn('plan_id', $planIds);
-                    $this->resetByExpireDay($builder);
-                    break;
-                }
-                case ($resetMethod['method'] === 2): {
-                    break;
-                }
-                case ($resetMethod['method'] === 3): {
-                    $builder = with(clone($this->builder))->whereIn('plan_id', $planIds);
-                    $this->resetByYearFirstDay($builder);
-                    break;
-                }
-                case ($resetMethod['method'] === 4): {
-                    $builder = with(clone($this->builder))->whereIn('plan_id', $planIds);
-                    $this->resetByExpireYear($builder);
-                    break;
-                }
-            }
+        $plans = Plan::whereNotIn('id', PlanService::trialPlans()->select('id'))
+            ->get(['id', 'reset_traffic_method'])
+            ->groupBy(fn ($plan) => $plan->reset_traffic_method ?? config('v2board.reset_traffic_method', 0));
+
+        foreach ($plans as $method => $group) {
+            $users = (clone $this->builder)->whereIn('plan_id', $group->pluck('id'));
+            match ((int) $method) {
+                0 => $this->resetByMonthFirstDay($users),
+                1 => $this->resetByExpireDay($users),
+                3 => $this->resetByYearFirstDay($users),
+                4 => $this->resetByExpireYear($users),
+                default => null,
+            };
         }
         Redis::del('traffic_reset_lock');
     }
@@ -169,18 +122,17 @@ class ResetTraffic extends Command
                 $this->retryTransaction(function () use ($builder, $candidate, $dayStart, $dayEnd) {
                     $user = (clone $builder)->where('id', $candidate->id)->lockForUpdate()->first();
                     if (!$user) return;
-                    // The user row lock serializes concurrent runs and early-cycle requests.
+                    TrafficPosting::guard($user);
                     if (Order::where('user_id', $user->id)
                         ->where('type', OrderService::TYPE_AUTO_RESET)
                         ->where('created_at', '>=', $dayStart)
                         ->where('created_at', '<', $dayEnd)
                         ->exists()) return;
-                    $user->u = 0;
-                    $user->d = 0;
+                    $order = OrderService::recordTrafficReset($user, OrderService::TYPE_AUTO_RESET);
+                    TrafficPosting::reset($user, $order);
                     if (!$user->save()) {
                         throw new \RuntimeException('Failed to reset traffic');
                     }
-                    OrderService::recordTrafficReset($user, OrderService::TYPE_AUTO_RESET);
                 });
             }
         });
@@ -188,24 +140,12 @@ class ResetTraffic extends Command
 
     private function retryTransaction($callback)
     {
-        $attempts = 0;
-        $maxAttempts = 3;
-        while ($attempts < $maxAttempts) {
-            try {
-                DB::transaction($callback);
-                return;
-            } catch (\Exception $e) {
-                $attempts++;
-                if ($attempts >= $maxAttempts || strpos($e->getMessage(), '40001') === false && strpos(strtolower($e->getMessage()), 'deadlock') === false) {
-                    $telegramService = new TelegramService();
-                    $message = sprintf(
-                        date('Y/m/d H:i:s') . "用户流量重置失败：" . $e->getMessage()
-                    );
-                    $telegramService->sendMessageWithAdmin($message);
-                    abort(500, '用户流量重置失败'. $e->getMessage());
-                }
-                sleep(5);
-            }
+        try {
+            // 每次重试都重新锁行、核实上次结果并检查当日订单。
+            DB::transaction($callback, 3);
+        } catch (\Throwable $e) {
+            (new TelegramService())->sendMessageWithAdmin(date('Y/m/d H:i:s') . ' Traffic reset failed.');
+            abort(500, '用户流量重置失败');
         }
     }
 }
