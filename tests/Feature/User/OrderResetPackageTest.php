@@ -32,6 +32,9 @@ class OrderResetPackageTest extends TestCase
         DB::purge('sqlite');
         DB::reconnect('sqlite');
         $this->createTables();
+        Redis::shouldReceive('get')->with(\App\Utils\CacheKey::TRAFFIC_SEQUENCE)->andReturn('0');
+        Redis::shouldReceive('get')->with('v2board_traffic_posting')->andReturnNull();
+        Redis::shouldReceive('incr')->andReturn(1);
         $this->withoutMiddleware(UserMiddleware::class);
     }
 
@@ -120,8 +123,6 @@ class OrderResetPackageTest extends TestCase
             ->assertStatus(500);
         $this->postJson('/api/v1/user/newPeriod', $payload)->assertStatus(500);
 
-        Redis::shouldReceive('setex')->once()->andReturn(true);
-        Redis::shouldReceive('del')->once()->andReturn(1);
         $this->artisan('reset:traffic')->assertExitCode(0);
         $this->assertSame(0, Order::count());
         $this->assertSame($expiresAt, (int)$user->fresh()->expired_at);
@@ -230,8 +231,6 @@ class OrderResetPackageTest extends TestCase
         $user = $this->createNewUserWithPlan($plan);
         $expiresAt = strtotime('+2 years');
         $user->update(['expired_at' => $expiresAt, 'u' => 40, 'd' => 60]);
-        Redis::shouldReceive('setex')->twice()->andReturn(true);
-        Redis::shouldReceive('del')->twice()->andReturn(1);
 
         $this->artisan('reset:traffic')->assertExitCode(0);
         $order = Order::firstOrFail();
@@ -328,8 +327,6 @@ class OrderResetPackageTest extends TestCase
         $plan = $this->createOldUserPlan();
         $plan->update(['reset_traffic_method' => 2]);
         $user = $this->createNewUserWithPlan($plan);
-        Redis::shouldReceive('setex')->twice()->andReturn(true);
-        Redis::shouldReceive('del')->twice()->andReturn(1);
         $this->artisan('reset:traffic')->assertExitCode(0);
         $this->assertSame(0, Order::count());
         $plan->update(['reset_traffic_method' => 4]);
@@ -439,6 +436,7 @@ class OrderResetPackageTest extends TestCase
             $table->unsignedInteger('discount')->nullable();
             $table->unsignedBigInteger('u')->default(0);
             $table->unsignedBigInteger('d')->default(0);
+            $table->unsignedBigInteger('traffic_reset_seq')->default(0);
             $table->unsignedBigInteger('transfer_enable')->default(0);
             $table->boolean('banned')->default(false);
             $table->boolean('is_admin')->default(false);

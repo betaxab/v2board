@@ -58,6 +58,32 @@ class TrafficSchemaTest extends TrafficDatabaseTestCase
         $this->assertTrafficSchema();
     }
 
+    /** 新装与升级使用相同的重置序号，重复升级不覆盖已有序号和流量。 */
+    public function testUpgradePreservesUserResetSequence(): void
+    {
+        $this->installSchema();
+        $this->loginTrafficUser();
+        $user = DB::table('v2_user')->where('id', 7);
+        $this->assertSame(0, $user->value('traffic_reset_seq'));
+        $user->update(['u' => 10, 'd' => 20]);
+        DB::statement('ALTER TABLE v2_user DROP COLUMN traffic_reset_seq');
+        $this->runUpdate(true);
+        $this->assertSame(0, $user->value('traffic_reset_seq'));
+        $user->update(['traffic_reset_seq' => 4294967296]);
+        $this->runUpdate(true);
+        $this->assertSame(4294967296, $user->value('traffic_reset_seq'));
+        $this->assertSame(10, $user->value('u'));
+        $this->assertSame(20, $user->value('d'));
+    }
+
+    /** 同名列类型不符合要求时阻止重启消费者。 */
+    public function testRejectsIncompatibleResetSequence(): void
+    {
+        $this->installSchema();
+        DB::statement('ALTER TABLE v2_user MODIFY traffic_reset_seq INT UNSIGNED NOT NULL DEFAULT 0');
+        $this->runUpdate(false);
+    }
+
     /** 重复升级及旧汇总过期后升级都不能重新划分节点归属。 */
     public function testUpgradePreservesTrafficAfterCutover(): void
     {

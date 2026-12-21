@@ -3,7 +3,7 @@
 namespace Tests\Feature\Server;
 
 use App\Jobs\TrafficFetchJob;
-use App\Utils\TrafficBatch;
+use App\Utils\CacheKey;
 use Brick\Math\Exception\IntegerOverflowException;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
@@ -36,28 +36,24 @@ class TrafficFetchJobTest extends TestCase
     public function testChargesWholeBytesPerReportAndDirection(string $rate, array $bytes, array $expected): void
     {
         $writes = [];
-        Redis::shouldReceive('hincrby')->andReturnUsing(
-            static function ($key, $userId, $increment) use (&$writes) {
-                $writes[$key][$userId][] = $increment;
-            }
-        );
-
-        for ($i = 0; $i < 2; $i++) {
-            (new TrafficFetchJob([17 => $bytes], ['rate' => $rate], 'v2node'))->handle();
+        Redis::shouldReceive('hsetnx')->twice()->andReturnUsing(function ($key, $id, $value) use (&$writes) {
+            $this->assertSame(CacheKey::TRAFFIC_PENDING, $key);
+            $writes[$id] = json_decode($value, true)['users'][17];
+            return 1;
+        });
+        for ($i = 1; $i <= 2; $i++) {
+            (new TrafficFetchJob([17 => $bytes], ['rate' => $rate], 'v2node', (string) Str::uuid(), $i))->handle();
         }
-
-        $this->assertSame([$expected[0], $expected[0]], $writes['v2board_upload_traffic'][17]);
-        $this->assertSame([$expected[1], $expected[1]], $writes['v2board_download_traffic'][17]);
+        $this->assertSame([$expected, $expected], array_values($writes));
     }
 
     /** 批次模式复用原倍率样本，完整上报只发出一次创建命令。 */
     #[DataProvider('billingCases')]
     public function testBatchChargesEachDirectionOnce(string $rate, array $bytes, array $expected): void
     {
-        config(['queue.traffic_batches' => true]);
         $id = (string) Str::uuid();
         $payload = json_encode(['v' => 1, 'seq' => 42, 'users' => [7 => [0, 0], 17 => $expected]]);
-        Redis::shouldReceive('hsetnx')->once()->with(TrafficBatch::PENDING, $id, $payload)->andReturn(1);
+        Redis::shouldReceive('hsetnx')->once()->with(CacheKey::TRAFFIC_PENDING, $id, $payload)->andReturn(1);
         Redis::shouldReceive('hincrby')->never();
 
         (new TrafficFetchJob([17 => $bytes, 7 => [0, 0]], ['rate' => $rate], 'v2node', $id, 42))->handle();
@@ -84,7 +80,6 @@ class TrafficFetchJobTest extends TestCase
     #[TestWith(['00000000-0000-4000-8000-000000000001', null])]
     public function testMissingBatchIdentityFailsClosed(?string $id, ?int $sequence): void
     {
-        config(['queue.traffic_batches' => true]);
         Redis::shouldReceive('hincrby', 'hsetnx', 'incr')->never();
         $job = new TrafficFetchJob([7 => [1, 2]], ['rate' => 1], 'v2node', $id, $sequence);
         $this->expectExceptionMessage('Missing traffic batch identity.');
@@ -105,7 +100,7 @@ class TrafficFetchJobTest extends TestCase
         Redis::shouldReceive('hincrby')->never();
         $this->expectException(IntegerOverflowException::class);
 
-        (new TrafficFetchJob([7 => [1, 2], 9 => [3, PHP_INT_MAX]], ['rate' => '2'], 'v2node'))->handle();
+        (new TrafficFetchJob([7 => [1, 2], 9 => [3, PHP_INT_MAX]], ['rate' => '2'], 'v2node', (string) Str::uuid(), 1))->handle();
     }
 
     /** 拒绝精度超过节点保存规则的倍率，避免静默舍入。 */
@@ -114,6 +109,6 @@ class TrafficFetchJobTest extends TestCase
         Redis::shouldReceive('hincrby')->never();
         $this->expectException(ValidationException::class);
 
-        (new TrafficFetchJob([7 => [100, 200]], ['rate' => '0.295'], 'v2node'))->handle();
+        (new TrafficFetchJob([7 => [100, 200]], ['rate' => '0.295'], 'v2node', (string) Str::uuid(), 1))->handle();
     }
 }

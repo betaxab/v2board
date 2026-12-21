@@ -5,8 +5,10 @@ namespace Tests\Feature\Server;
 use App\Jobs\StatServerJob;
 use App\Jobs\StatUserJob;
 use App\Jobs\TrafficFetchJob;
+use App\Services\TrafficService;
 use App\Services\UserService;
-use App\Utils\TrafficBatch;
+use App\Utils\CacheKey;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -18,15 +20,27 @@ use Tests\TestCase;
 
 class TrafficBatchTest extends TestCase
 {
+    private TrafficService $traffic;
     private const NODE = ['id' => 17, 'rate' => '0.50'];
     private const DATA = [7 => [1, 5], 8 => [6, 1]];
 
-    /** 只在当前测试启用批次路径，禁止回退到旧写入或提前确认。 */
+    /** 检查发布与只读核对不会回退到旧计数器。 */
     protected function setUp(): void
     {
         parent::setUp();
-        config(['queue.traffic_batches' => true]);
+        $this->traffic = new TrafficService();
         Redis::shouldReceive('hincrby', 'del', 'hdel', 'expire')->never();
+    }
+
+    /** 调度进程异常退出后，残留锁应在一个落库周期内过期。 */
+    public function testTrafficUpdateLockExpiresAfterOneMinute(): void
+    {
+        $event = collect(app(Schedule::class)->events())
+            ->sole(fn ($event) => str_ends_with($event->command ?? '', ' traffic:update'));
+
+        $this->assertSame('* * * * *', $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
+        $this->assertSame(1, $event->expiresAt);
     }
 
     /** 独立同值请求分别计量，跨日乱序消费不更改接收顺序和统计日。 */
@@ -35,8 +49,8 @@ class TrafficBatchTest extends TestCase
         Bus::fake();
         $this->travelTo(Carbon::parse('2026-04-30 23:59:59'));
         $day = today()->timestamp;
-        Redis::shouldReceive('get')->twice()->with(TrafficBatch::SEQUENCE)->andReturn('40', '41');
-        Redis::shouldReceive('incr')->twice()->with(TrafficBatch::SEQUENCE)->andReturn(41, 42);
+        Redis::shouldReceive('get')->twice()->with(CacheKey::TRAFFIC_SEQUENCE)->andReturn('40', '41');
+        Redis::shouldReceive('incr')->twice()->with(CacheKey::TRAFFIC_SEQUENCE)->andReturn(41, 42);
         $service = new UserService();
         for ($i = 0; $i < 2; $i++) {
             $service->trafficFetch(self::NODE, 'v2node', self::DATA);
@@ -52,12 +66,11 @@ class TrafficBatchTest extends TestCase
 
         $published = [];
         Redis::shouldReceive('hsetnx')->twice()->andReturnUsing(function ($key, $id, $payload) use (&$published) {
-            $this->assertSame(TrafficBatch::PENDING, $key);
+            $this->assertSame(CacheKey::TRAFFIC_PENDING, $key);
             $this->assertTrue(Str::isUuid($id));
             $published[$id] = json_decode($payload, true, 512, JSON_THROW_ON_ERROR);
             return 1;
         });
-        config(['queue.traffic_batches' => false]);
         Bus::assertDispatchedTimes(TrafficFetchJob::class, 2);
         foreach (Bus::dispatched(TrafficFetchJob::class)->reverse() as $job) {
             unserialize(serialize($job))->handle();
@@ -85,7 +98,7 @@ class TrafficBatchTest extends TestCase
             );
         }
         $payload = json_encode(['v' => 1, 'seq' => 1, 'users' => [7 => [1, 0], 8 => [0, 2], 9 => [5, 10]]]);
-        Redis::shouldReceive('hsetnx')->once()->with(TrafficBatch::PENDING, \Mockery::type('string'), $payload)->andReturn(1);
+        Redis::shouldReceive('hsetnx')->once()->with(CacheKey::TRAFFIC_PENDING, \Mockery::type('string'), $payload)->andReturn(1);
         Bus::dispatched(TrafficFetchJob::class)->sole()->handle();
     }
 
@@ -115,10 +128,10 @@ class TrafficBatchTest extends TestCase
         $id = (string) Str::uuid();
         $payload = json_encode(['v' => 1, 'seq' => 42, 'users' => [7 => [0, 2], 8 => [3, 0]]]);
         $job = new TrafficFetchJob(self::DATA, self::NODE, 'v2node', $id, 42);
-        Redis::shouldReceive('hsetnx')->once()->with(TrafficBatch::PENDING, $id, $payload)
+        Redis::shouldReceive('hsetnx')->once()->with(CacheKey::TRAFFIC_PENDING, $id, $payload)
             ->andThrow(new RuntimeException('Disconnected'));
-        Redis::shouldReceive('hsetnx')->once()->with(TrafficBatch::PENDING, $id, $payload)->andReturn($written ? 0 : 1);
-        Redis::shouldReceive('hget')->times($written ? 1 : 0)->with(TrafficBatch::PENDING, $id)->andReturn($payload);
+        Redis::shouldReceive('hsetnx')->once()->with(CacheKey::TRAFFIC_PENDING, $id, $payload)->andReturn($written ? 0 : 1);
+        Redis::shouldReceive('hget')->times($written ? 1 : 0)->with(CacheKey::TRAFFIC_PENDING, $id)->andReturn($payload);
         try {
             $job->handle();
             $this->fail('Connection loss was ignored.');
@@ -149,12 +162,12 @@ class TrafficBatchTest extends TestCase
         $up = '{"v":1,"seq":20,"users":{"7":[10]}}';
         $down = '{"v":1,"seq":21,"users":{"7":{"1":15}}}';
         $options = ['count' => 2];
-        Redis::shouldReceive('hscan')->once()->with(TrafficBatch::PENDING, null, $options)->andReturn([3, []]);
-        Redis::shouldReceive('hscan')->once()->with(TrafficBatch::PENDING, 3, $options)
+        Redis::shouldReceive('hscan')->once()->with(CacheKey::TRAFFIC_PENDING, null, $options)->andReturn([3, []]);
+        Redis::shouldReceive('hscan')->once()->with(CacheKey::TRAFFIC_PENDING, 3, $options)
             ->andReturn([8, [$a => $up, $b => $down, $c => $up]]);
-        Redis::shouldReceive('hscan')->once()->with(TrafficBatch::PENDING, 8, $options)
+        Redis::shouldReceive('hscan')->once()->with(CacheKey::TRAFFIC_PENDING, 8, $options)
             ->andReturn(['0', [$a => $up, $d => $down]]);
-        $batches = iterator_to_array(TrafficBatch::pending(), false);
+        $batches = iterator_to_array($this->traffic->pending(), false);
         $this->assertSame([20, 21, 20, 21], array_column($batches, 'seq'));
         $this->assertSame([10, 0], $batches[0]['users'][7]);
         $this->assertSame([0, 15], $batches[1]['users'][7]);
@@ -167,12 +180,12 @@ class TrafficBatchTest extends TestCase
         $rows = [(string) Str::uuid() => $row, (string) Str::uuid() => $row];
         Redis::shouldReceive('hscan')->twice()->andReturn([0, $rows]);
         try {
-            iterator_to_array(TrafficBatch::pending(1));
+            iterator_to_array($this->traffic->pending(1));
             $this->fail('Scan budget was ignored.');
         } catch (\LengthException $e) {
             $this->assertSame('Traffic scan limit reached.', $e->getMessage());
         }
-        $this->assertSame(array_keys($rows), array_keys(iterator_to_array(TrafficBatch::pending())));
+        $this->assertSame(array_keys($rows), array_keys(iterator_to_array($this->traffic->pending())));
     }
 
     /** 原哈希按用户并集核对，任一方向缺失均不漏人。 */
@@ -180,7 +193,7 @@ class TrafficBatchTest extends TestCase
     {
         Redis::shouldReceive('hgetall')->once()->with('v2board_upload_traffic')->andReturn([7 => '10', 9 => '3']);
         Redis::shouldReceive('hgetall')->once()->with('v2board_download_traffic')->andReturn([8 => '20', 9 => '6']);
-        $this->assertSame([7 => [10, 0], 9 => [3, 6], 8 => [0, 20]], iterator_to_array(TrafficBatch::legacy()));
+        $this->assertSame([7 => [10, 0], 9 => [3, 6], 8 => [0, 20]], iterator_to_array($this->traffic->legacy()));
     }
 
     /** 只有末次核对确认新旧数据都为空时才允许命令成功。 */
@@ -194,8 +207,9 @@ class TrafficBatchTest extends TestCase
         DB::shouldReceive('statement', 'update', 'beginTransaction')->never();
         Redis::shouldReceive('hscan')->once()->andReturn(false);
         Redis::shouldReceive('hlen')->once()->andReturn($remaining);
-        Redis::shouldReceive('hgetall')->andReturn($uploads, []);
-        $this->artisan('traffic:update')->assertExitCode($exit);
+        Redis::shouldReceive('hgetall')->andReturn($uploads, [], []);
+        Redis::shouldReceive('get')->andReturnNull();
+        $this->artisan('traffic:update --inspect')->assertExitCode($exit);
         Bus::assertNothingDispatched();
     }
 
@@ -207,7 +221,7 @@ class TrafficBatchTest extends TestCase
     public function testCorruptBatchIsNotSilentlyIgnored(string $payload): void
     {
         Redis::shouldReceive('hscan')->once()->andReturn([0, [(string) Str::uuid() => $payload]]);
-        $this->artisan('traffic:update')->expectsOutput('Traffic inspection failed. No data was removed.')
+        $this->artisan('traffic:update --inspect')->expectsOutputToContain('Traffic update interrupted:')
             ->doesntExpectOutputToContain('private-data')->assertFailed();
     }
 }

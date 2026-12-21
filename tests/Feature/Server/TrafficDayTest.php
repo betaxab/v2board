@@ -7,9 +7,11 @@ use App\Jobs\StatUserJob;
 use App\Jobs\TrafficFetchJob;
 use App\Services\StatisticalService;
 use App\Services\UserService;
+use App\Utils\CacheKey;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Group;
@@ -32,15 +34,19 @@ class TrafficDayTest extends TrafficDatabaseTestCase
     /** 零点前接收，跨日消费和首次失败后重试仍归属同一天。 */
     public function testQueuedTrafficKeepsReceptionDay(): void
     {
+        Redis::shouldReceive('get')->once()->with(CacheKey::TRAFFIC_SEQUENCE)->andReturn('0');
+        Redis::shouldReceive('incr')->once()->with(CacheKey::TRAFFIC_SEQUENCE)->andReturn(1);
         Bus::fake();
         (new UserService())->trafficFetch(self::NODE, 'v2node', self::DATA);
         Bus::assertDispatchedOnce(TrafficFetchJob::class);
         Bus::assertDispatchedOnce(StatUserJob::class);
         Bus::assertDispatchedOnce(StatServerJob::class);
-        $this->assertEquals(
-            new TrafficFetchJob(self::DATA, self::NODE, 'v2node'),
-            Bus::dispatched(TrafficFetchJob::class)->sole()
-        );
+        Redis::shouldReceive('hsetnx')->once()->withArgs(function ($key, $id, $value) {
+            $this->assertSame(CacheKey::TRAFFIC_PENDING, $key);
+            $this->assertSame(['v' => 1, 'seq' => 1, 'users' => self::DATA], json_decode($value, true));
+            return \Illuminate\Support\Str::isUuid($id);
+        })->andReturn(1);
+        Bus::dispatched(TrafficFetchJob::class)->sole()->handle();
         $user = serialize(Bus::dispatched(StatUserJob::class)->sole());
         $server = serialize(Bus::dispatched(StatServerJob::class)->sole());
         $day = today()->timestamp;

@@ -10,6 +10,7 @@ use App\Services\ServerService;
 use App\Utils\CacheKey;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -136,6 +137,8 @@ class NodeApiCompatibilityTest extends TestCase
     /** 验证流量上报鉴权、队列派发和在线计数。 */
     public function testNodeTrafficReport(): void
     {
+        Redis::shouldReceive('get')->once()->with(CacheKey::TRAFFIC_SEQUENCE)->andReturn('0');
+        Redis::shouldReceive('incr')->once()->with(CacheKey::TRAFFIC_SEQUENCE)->andReturn(1);
         Bus::fake();
         $path = '/api/v1/server/UniProxy/push';
         $data = [1 => [100, 200]];
