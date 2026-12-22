@@ -70,7 +70,12 @@ class TrafficUpdate extends Command
 
             $remaining = $this->traffic->pendingCount();
             $this->line("Pending traffic batches: {$remaining}");
-            return $failed || $remaining ? self::FAILURE : self::SUCCESS;
+            // 扫描中途达到上限才会保留游标，完整扫描后新到的批次留给下一轮。
+            if ($remaining && Redis::exists(CacheKey::TRAFFIC_CURSOR)) {
+                $this->failure("Traffic scan limit reached. Pending batches: {$remaining}");
+                return self::FAILURE;
+            }
+            return $failed ? self::FAILURE : self::SUCCESS;
         } catch (Throwable $e) {
             $this->failure('Traffic update interrupted: ' . class_basename($e));
             return self::FAILURE;
