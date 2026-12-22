@@ -37,20 +37,39 @@ Route::get('/', function (Request $request) {
     return view('theme::' . config('v2board.frontend_theme', 'default') . '.dashboard', $renderParams);
 });
 
-//TODO:: 兼容
-Route::get('/' . config('v2board.secure_path', config('v2board.frontend_admin_path', hash('crc32b', config('app.key')))), function () {
-    return view('admin', [
-        'title' => config('v2board.app_name', 'V2Board'),
-        'theme_sidebar' => config('v2board.frontend_theme_sidebar', 'light'),
-        'theme_header' => config('v2board.frontend_theme_header', 'dark'),
-        'theme_color' => config('v2board.frontend_theme_color', 'default'),
-        'background_url' => config('v2board.frontend_background_url'),
-        'version' => config('app.version'),
-        'logo' => config('v2board.logo'),
-        'secure_path' => config('v2board.secure_path', config('v2board.frontend_admin_path', hash('crc32b', config('app.key'))))
-    ]);
-});
-
 if (!empty(config('v2board.subscribe_path'))) {
     Route::get(config('v2board.subscribe_path'), 'V1\\Client\\ClientController@subscribe')->middleware('client');
 }
+
+$adminPath = config('v2board.secure_path', config('v2board.frontend_admin_path', hash('crc32b', config('app.key'))));
+
+// 兼容试运行期间的 /v2 书签，跳转时保留筛选参数。
+Route::get('/' . $adminPath . '/v2/{page?}', function (Request $request, ?string $page = null) use ($adminPath) {
+    $target = '/' . $adminPath . ($page ? '/' . $page : '');
+    $query = $request->getQueryString();
+    return redirect($target . ($query ? '?' . $query : ''));
+})->where('page', '[a-zA-Z0-9_-]+');
+
+// 后台入口和子页面共用同一模板。
+Route::get('/' . $adminPath . '/{path?}', function () use ($adminPath) {
+    $script = public_path('assets/admin-v2/app.js');
+    $style = public_path('assets/admin-v2/app.css');
+    abort_unless(is_file($script) && is_file($style), 404);
+
+    return response()->view('admin-v2', [
+        'settings' => [
+            'title' => config('v2board.app_name', 'V2Board'),
+            'version' => config('app.version'),
+            'secure_path' => $adminPath,
+            'logo' => config('v2board.logo'),
+            'background_url' => config('v2board.frontend_background_url'),
+            'theme' => [
+                'sidebar' => config('v2board.frontend_theme_sidebar', 'light'),
+                'header' => config('v2board.frontend_theme_header', 'dark'),
+                'color' => config('v2board.frontend_theme_color', 'default'),
+            ],
+        ],
+        'scriptVersion' => filemtime($script),
+        'styleVersion' => filemtime($style),
+    ])->header('Cache-Control', 'private, no-store');
+})->where('path', '.*');
