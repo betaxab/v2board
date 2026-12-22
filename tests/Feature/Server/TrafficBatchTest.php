@@ -196,7 +196,24 @@ class TrafficBatchTest extends TestCase
         $this->assertSame([7 => [10, 0], 9 => [3, 6], 8 => [0, 20]], iterator_to_array($this->traffic->legacy()));
     }
 
-    /** 只有末次核对确认新旧数据都为空时才允许命令成功。 */
+    /** 调度允许新到的批次留待下一轮，但有续扫游标时仍需报告积压。 */
+    #[TestWith([0, 0])]
+    #[TestWith([1, 1])]
+    public function testScheduledPendingBatches(int $hasCursor, int $exit): void
+    {
+        Redis::shouldReceive('get')->with(CacheKey::TRAFFIC_SEQUENCE)->andReturn('1');
+        Redis::shouldReceive('get')->with(CacheKey::TRAFFIC_ACTIVE)->andReturnNull();
+        Redis::shouldReceive('get')->with(CacheKey::TRAFFIC_CURSOR)->andReturnNull();
+        Redis::shouldReceive('exists')->with(CacheKey::TRAFFIC_LEGACY_UPLOAD)->andReturn(0);
+        Redis::shouldReceive('exists')->with(CacheKey::TRAFFIC_LEGACY_DOWNLOAD)->andReturn(0);
+        Redis::shouldReceive('hscan')->once()->andReturn(false);
+        Redis::shouldReceive('hlen')->once()->with(CacheKey::TRAFFIC_PENDING)->andReturn(1);
+        Redis::shouldReceive('exists')->once()->with(CacheKey::TRAFFIC_CURSOR)->andReturn($hasCursor);
+
+        $this->artisan('traffic:update')->assertExitCode($exit);
+    }
+
+    /** 只有末次核对确认新旧数据都为空时才允许只读检查成功。 */
     #[TestWith([0, [], 0])]
     #[TestWith([0, [7 => '10'], 1])]
     #[TestWith([1, [], 1])]

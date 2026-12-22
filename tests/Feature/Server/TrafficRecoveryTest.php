@@ -187,7 +187,7 @@ class TrafficRecoveryTest extends TrafficPostingTestCase
         $this->usage(299, 1, 2);
     }
 
-    /** 新上报进入下一轮，不能与正在提交的批次一起被清理。 */
+    /** 提交期间新到的批次不影响本轮成功，下一轮只入账一次。 */
     public function testNewReportDuringPosting(): void
     {
         $this->publish([7 => [10, 20]]);
@@ -197,10 +197,12 @@ class TrafficRecoveryTest extends TrafficPostingTestCase
                 $second = $this->publish([7 => [3, 7]]);
             }
         });
-        $this->artisan('traffic:update')->assertFailed();
+        $this->artisan('traffic:update')->expectsOutput('Pending traffic batches: 1')->assertSuccessful();
         $this->assertSame([$second], $this->other->hkeys(CacheKey::TRAFFIC_PENDING));
         $this->usage(7, 10, 20);
+        $this->artisan('traffic:update --inspect')->assertFailed();
         $this->artisan('traffic:update')->assertSuccessful();
+        $this->assertSame(0, $this->traffic->pendingCount());
         $this->usage(7, 13, 27);
     }
 
