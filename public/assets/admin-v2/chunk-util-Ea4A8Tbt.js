@@ -1,0 +1,1 @@
+function e(e){return e===0?null:e>0?`+`:`-`}function t(e){return e===0?`#595959`:e>0?`#ff4d4f`:`#52c41a`}function n(e,t=2){return t>=0?e==null?void 0:e.toFixed(t):e}function r(e){return typeof e==`symbol`||e instanceof Symbol?NaN:Number(e)}export{r as i,n,e as r,t};

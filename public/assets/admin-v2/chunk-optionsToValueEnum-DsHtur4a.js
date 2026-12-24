@@ -1,0 +1,1 @@
+function e(e,t={}){let{value:n=`value`,label:r=`label`,children:i=`children`}=t,a=new Map,o=e=>{if(e!=null&&e.length)for(let t of e){let e=t;a.set(e[n],e[r]),o(e[i])}};return o(e),a}export{e as t};

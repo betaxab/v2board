@@ -1,0 +1,1 @@
+import{r}from"./chunk-rolldown-runtime-BLXQ4ufn.js";import{i,t}from"./chunk-react-B4a2Rtk1.js";import{n}from"./chunk-protable-Clvxmyqt.js";var e=t(),a=r(i());function o({dependencies:r,originDependencies:i,children:t}){return e.jsx(n,{name:r,originDependencies:i,children:i=>a.cloneElement(t,{dependenciesValues:i,dependencies:r})})}export{o as ProFormFieldDependencyBranch};
