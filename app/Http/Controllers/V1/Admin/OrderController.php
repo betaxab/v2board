@@ -39,7 +39,9 @@ class OrderController extends Controller
 
     public function detail(Request $request)
     {
-        $order = Order::find($request->input('id'));
+        $order = Order::addSelect([
+            'user_email' => User::select('email')->whereColumn('v2_user.id', 'v2_order.user_id'),
+        ])->find($request->input('id'));
         if (!$order) abort(500, '订单不存在');
         $order['commission_log'] = CommissionLog::where('trade_no', $order->trade_no)->get();
         if ($order->surplus_order_ids) {
