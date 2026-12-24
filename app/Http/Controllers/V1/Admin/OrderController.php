@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\OrderService;
 use App\Services\UserService;
 use App\Utils\Helper;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -37,13 +38,23 @@ class OrderController extends Controller
         }
     }
 
+    private function ordersWithUserEmail(): Builder
+    {
+        return Order::addSelect([
+            'user_email' => User::select('email')->whereColumn('v2_user.id', 'v2_order.user_id'),
+        ]);
+    }
+
     public function detail(Request $request)
     {
-        $order = Order::addSelect([
-            'user_email' => User::select('email')->whereColumn('v2_user.id', 'v2_order.user_id'),
-        ])->find($request->input('id'));
+        $order = $this->ordersWithUserEmail()->find($request->input('id'));
         if (!$order) abort(500, '订单不存在');
-        $order['commission_log'] = CommissionLog::where('trade_no', $order->trade_no)->get();
+        $order['commission_log'] = CommissionLog::where('trade_no', $order->trade_no)
+            ->addSelect([
+                'invite_user_email' => User::select('email')->whereColumn('v2_user.id', 'v2_commission_log.invite_user_id'),
+            ])
+            ->orderBy('id')
+            ->get();
         if ($order->surplus_order_ids) {
             $order['surplus_orders'] = Order::whereIn('id', $order->surplus_order_ids)->get();
         }
@@ -56,8 +67,12 @@ class OrderController extends Controller
     {
         $current = $request->input('current') ? $request->input('current') : 1;
         $pageSize = $request->input('pageSize') >= 10 ? $request->input('pageSize') : 10;
-        $orderModel = Order::orderBy('created_at', 'DESC');
-        if ($request->input('is_commission')) {
+        $orderModel = $this->ordersWithUserEmail()->orderByDesc('created_at');
+        $isCommission = $request->input('is_commission');
+        if ($isCommission) {
+            $orderModel->addSelect([
+                'invite_user_email' => User::select('email')->whereColumn('v2_user.id', 'v2_order.invite_user_id'),
+            ]);
             $orderModel->where('invite_user_id', '!=', NULL);
             $orderModel->whereNotIn('status', [0, 2]);
             $orderModel->where('commission_balance', '>', 0);
@@ -65,13 +80,18 @@ class OrderController extends Controller
         $this->filter($request, $orderModel);
         $total = $orderModel->count();
         $res = $orderModel->forPage($current, $pageSize)
+            ->addSelect([
+                'plan_name' => Plan::select('name')->whereColumn('v2_plan.id', 'v2_order.plan_id'),
+            ])
             ->get();
-        $plan = Plan::get();
-        for ($i = 0; $i < count($res); $i++) {
-            for ($k = 0; $k < count($plan); $k++) {
-                if ($plan[$k]['id'] == $res[$i]['plan_id']) {
-                    $res[$i]['plan_name'] = $plan[$k]['name'];
-                }
+        if ($isCommission && $res->isNotEmpty()) {
+            // 同一笔佣金可能分给多个受益人，按本页订单批量取最后一次发放时间。
+            $paidAt = CommissionLog::whereIn('trade_no', $res->pluck('trade_no'))
+                ->selectRaw('trade_no, MAX(created_at) AS paid_at')
+                ->groupBy('trade_no')
+                ->pluck('paid_at', 'trade_no');
+            foreach ($res as $order) {
+                $order->commission_paid_at = $paidAt->get($order->trade_no);
             }
         }
         return response([
